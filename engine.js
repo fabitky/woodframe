@@ -78,7 +78,10 @@
   }
 
   function validateWall(w, g){
-    const errs = []; const f = g.face/10, d = Number(w.depth ?? g.depth)/10;
+    const sectionDepth = Number(w.depth) > 0
+      ? Number(w.depth)
+      : (w.wallType === 'internal' ? Number(g.internalDepth) : Number(g.externalDepth)) || Number(g.depth);
+    const errs = []; const f = g.face/10, d = sectionDepth/10;
     if(!Number.isFinite(d) || d < 2 || d > 100) errs.push(`${w.name}: la profundidad de sección debe estar entre 20 y 1000 mm.`);
     if(!(w.width > g.face/5)) errs.push(`${w.name}: largo insuficiente.`);
     // Soleras acostadas: inferior y superiores consumen f cada una.
@@ -93,6 +96,9 @@
       const o = sorted[i], label = `${w.name}: abertura ${i+1}`;
       if(o.headerDepthIn !== undefined && (!Number.isFinite(Number(o.headerDepthIn)) || Number(o.headerDepthIn) <= 0 || Number(o.headerDepthIn) > 40)) {
         errs.push(`${label}: la altura de canto del dintel debe estar entre 0,1 y 40 pulgadas.`);
+      }
+      if(o.headerLayers !== undefined && ![1,2,3].includes(Number(o.headerLayers))) {
+        errs.push(`${label}: el dintel debe tener 1, 2 o 3 capas.`);
       }
       if(o.x < 0 || o.x+o.width > w.width) errs.push(`${label} está fuera de los límites de la pared.`);
       if(o.width <= 0 || o.height <= 0) errs.push(`${label} tiene dimensiones inválidas.`);
@@ -162,7 +168,8 @@
       layerIndex:0,
       section:{w:f,d:d}
     });
-    for(let layer=0; layer<g.headerLayers; layer++){
+    const headerLayers = [1,2,3].includes(Number(op.headerLayers)) ? Number(op.headerLayers) : g.headerLayers;
+    for(let layer=0; layer<headerLayers; layer++){
       pieces.push({
         role:'Dintel',
         x:headerLeftX,
@@ -307,7 +314,10 @@
   }
 
   function calcWall(w, g){
-    g = { ...g, depth:Number(w.depth) > 0 ? Number(w.depth) : g.depth };
+    const sectionDepth = Number(w.depth) > 0
+      ? Number(w.depth)
+      : (w.wallType === 'internal' ? Number(g.internalDepth) : Number(g.externalDepth)) || g.depth;
+    g = { ...g, depth:sectionDepth };
     const f = g.face/10, d = g.depth/10;
     // Soleras acostadas: inferior 0→f; topLayers superiores desde w.height - topLayers*f.
     // Montantes: de baseTop=f a topBottom=w.height - topLayers*f.
@@ -319,7 +329,7 @@
     if(!maxStockCm) warnings.push('No hay longitudes comerciales válidas configuradas: las soleras no se dividirán.');
     const openings = w.openings.map(o => {
       const headerD = headerDepthCm(o, g.depth);
-      return { ...o, headerDepthCm:headerD, headerBottom:o.sill+o.height, headerTop:o.sill+o.height+f+headerD };
+      return { ...o, headerLayers:[1,2,3].includes(Number(o.headerLayers)) ? Number(o.headerLayers) : g.headerLayers, headerDepthCm:headerD, headerBottom:o.sill+o.height, headerTop:o.sill+o.height+f+headerD };
     });
     const doorSkips = (g.bottomPlateInterrupted === 'si') ? openings.filter(o => o.type === 'door').map(o => [o.x, o.x+o.width]) : [];
     const grid = []; grid.push(f/2);
@@ -485,7 +495,7 @@
     const pieces = [];
     walls.forEach(w => (w.items||[]).forEach(it => (it.pieces||[]).forEach(p => {
       const faceMm = (p.section?.w ?? g.face/10)*10;
-      const depthMm = (p.section?.d ?? (w.depth ?? g.depth)/10)*10;
+      const depthMm = (p.section?.d ?? (w.depth ?? (w.wallType === 'internal' ? g.internalDepth : g.externalDepth) ?? g.depth)/10)*10;
       pieces.push({ ...p, wall:w.name, wallId:w.id, section:`${faceMm}×${depthMm} mm` });
     })));
     const bySection = {};
