@@ -78,7 +78,8 @@
   }
 
   function validateWall(w, g){
-    const errs = []; const f = g.face/10, d = g.depth/10;
+    const errs = []; const f = g.face/10, d = Number(w.depth ?? g.depth)/10;
+    if(!Number.isFinite(d) || d < 2 || d > 100) errs.push(`${w.name}: la profundidad de sección debe estar entre 20 y 1000 mm.`);
     if(!(w.width > g.face/5)) errs.push(`${w.name}: largo insuficiente.`);
     // Soleras acostadas: inferior y superiores consumen f cada una.
     if(!(w.height > (g.topLayers+1)*f)) errs.push(`${w.name}: altura insuficiente para la sección y las soleras configuradas.`);
@@ -90,14 +91,20 @@
     const sorted = [...w.openings].sort((a,b)=>a.x-b.x);
     for(let i=0; i<sorted.length; i++){
       const o = sorted[i], label = `${w.name}: abertura ${i+1}`;
+      if(o.headerDepthIn !== undefined && (!Number.isFinite(Number(o.headerDepthIn)) || Number(o.headerDepthIn) <= 0 || Number(o.headerDepthIn) > 40)) {
+        errs.push(`${label}: la altura de canto del dintel debe estar entre 0,1 y 40 pulgadas.`);
+      }
       if(o.x < 0 || o.x+o.width > w.width) errs.push(`${label} está fuera de los límites de la pared.`);
       if(o.width <= 0 || o.height <= 0) errs.push(`${label} tiene dimensiones inválidas.`);
       if(o.sill < 0 || o.sill+o.height > w.height) errs.push(`${label} supera la altura disponible de la pared.`);
       if(o.x < g.face/10 || o.x+o.width > w.width - g.face/10) errs.push(`${label} no deja espacio para los montantes laterales completos.`);
       if(o.type === 'door' && o.sill !== 0) errs.push(`${label}: una puerta debe tener antepecho 0.`);
-      // Dintel compuesto por encima de la abertura: f (acostada) + d (2 de canto superpuestas).
+      const headerD = Number.isFinite(Number(o.headerDepthIn)) && Number(o.headerDepthIn) > 0
+        ? Number(o.headerDepthIn) * 2.54
+        : d;
+      // Dintel compuesto por encima de la abertura: f (acostada) + capas de canto.
       // La luz libre de la abertura (sill → sill+height) queda intacta.
-      if(o.sill+o.height + f + d + g.topLayers*f > w.height+0.01) errs.push(`${label}: no queda altura suficiente para el dintel y la solera superior.`);
+      if(o.sill+o.height + f + headerD + g.topLayers*f > w.height+0.01) errs.push(`${label}: no queda altura suficiente para el dintel y la solera superior.`);
       if(i && sorted[i-1].x + sorted[i-1].width > o.x) errs.push(`${w.name}: hay aberturas superpuestas.`);
       if(o.width < g.face/10*2) errs.push(`${label} es demasiado angosta para la sección seleccionada.`);
       if(i && o.x - (sorted[i-1].x + sorted[i-1].width) < g.face/10*2) errs.push(`${w.name}: las aberturas ${i} y ${i+1} están demasiado próximas para resolver apoyos independientes; revisá el detalle.`);
@@ -110,8 +117,14 @@
     return { id:'p'+(pieceId++), type, x, y, len, axis, ...extra };
   }
 
+  function headerDepthCm(op, wallDepthMm){
+    const inches = Number(op.headerDepthIn);
+    return Number.isFinite(inches) && inches > 0 ? inches*2.54 : wallDepthMm/10;
+  }
+
   function computeOpeningFraming(op, g, wallHeight){
     const f = g.face/10; const d = g.depth/10;
+    const headerD = headerDepthCm(op, g.depth);
     // Soleras acostadas: inferior 0→f; topLayers superiores w.height-topLayers*f→w.height.
     const baseTop = f;
     const topBottom = wallHeight - g.topLayers*f;
@@ -137,9 +150,9 @@
 
     // Dintel compuesto COMPLETO por encima de la abertura (luz libre intacta):
     //   1) Pieza acostada justo arriba de headerBottom: y = headerBottom → headerBottom + f
-    //   2) 2 piezas de canto superpuestas (mismo y, distinto layerIndex) → visualmente
-    //      1 banda de d de alto; en cómputo 2 piezas independientes (van lado a lado en profundidad).
-    //      y = headerBottom + f → headerBottom + f + d
+    //   2) Las capas configuradas de piezas de canto (mismo y, distinto layerIndex)
+    //      → visualmente una banda de headerD de alto; van lado a lado en profundidad.
+    //      y = headerBottom + f → headerBottom + f + headerD
     pieces.push({
       role:'Dintel acostado',
       x:headerLeftX,
@@ -149,7 +162,7 @@
       layerIndex:0,
       section:{w:f,d:d}
     });
-    for(let layer=0; layer<2; layer++){
+    for(let layer=0; layer<g.headerLayers; layer++){
       pieces.push({
         role:'Dintel',
         x:headerLeftX,
@@ -157,7 +170,7 @@
         len:headerWidth,
         axis:'h',
         layerIndex:layer + 1,
-        section:{w:f,d:d}
+        section:{w:f,d:headerD}
       });
     }
 
@@ -294,6 +307,7 @@
   }
 
   function calcWall(w, g){
+    g = { ...g, depth:Number(w.depth) > 0 ? Number(w.depth) : g.depth };
     const f = g.face/10, d = g.depth/10;
     // Soleras acostadas: inferior 0→f; topLayers superiores desde w.height - topLayers*f.
     // Montantes: de baseTop=f a topBottom=w.height - topLayers*f.
@@ -303,8 +317,10 @@
     const stockCmList = [...new Set(g.stockLengths.split(',').map(x=>+x.trim()).filter(x=>x>0))].sort((a,b)=>a-b);
     const maxStockCm = stockCmList.length ? stockCmList[stockCmList.length-1] : 0;
     if(!maxStockCm) warnings.push('No hay longitudes comerciales válidas configuradas: las soleras no se dividirán.');
-    // headerTop para cadenetas: tope del dintel compuesto = sill+height+f+d
-    const openings = w.openings.map(o => ({ ...o, headerBottom: o.sill+o.height, headerTop: o.sill+o.height + f + d }));
+    const openings = w.openings.map(o => {
+      const headerD = headerDepthCm(o, g.depth);
+      return { ...o, headerDepthCm:headerD, headerBottom:o.sill+o.height, headerTop:o.sill+o.height+f+headerD };
+    });
     const doorSkips = (g.bottomPlateInterrupted === 'si') ? openings.filter(o => o.type === 'door').map(o => [o.x, o.x+o.width]) : [];
     const grid = []; grid.push(f/2);
     let gx = f/2 + g.spacing;
@@ -350,8 +366,7 @@
       const isDoor = op.type !== 'window';
       const sill = isDoor ? 0 : (op.sill||0);
       const headerBottom = sill+op.height;
-      // Dintel compuesto: acostada (f) + 2 de canto superpuestas (d) → tope = headerBottom + f + d
-      const headerTop = headerBottom + f + d;
+      const headerTop = op.headerTop;
       const xL = op.x, xR = op.x+op.width;
       if(!isDoor && sill > g.sillLayers*f + 0.1){
         // Montantes cortos inferiores: desde baseTop hasta el techo del alféizar (sill - sillLayers*f)
@@ -375,7 +390,7 @@
         for(let i=0; i<centersAtY.length-1; i++){
           const a = centersAtY[i], b = centersAtY[i+1];
           if(b-a <= f+0.1) continue;
-          const crosses = openings.some(o => y > o.sill && y < o.sill+o.height+d && b > o.x && a < o.x+o.width);
+          const crosses = openings.some(o => y > o.sill && y < o.headerTop && b > o.x && a < o.x+o.width);
           if(!crosses) add('Cadeneta', a+f/2, y-f/2, b-a-f, 'h');
         }
       }
@@ -397,7 +412,7 @@
     const areaGable = hasGable(w) ? ((+w.gableLeft||0)+(+w.gableRight||0))/2 * w.width/10000 : 0;
     const gross = areaWall + areaGable;
     const net = (w.width*w.height - openings.reduce((s,o)=>s+o.width*o.height,0))/10000 + areaGable;
-    return { name:w.name, width:w.width, height:w.height, wallType:w.wallType, faces:w.faces, hasGable:hasGable(w), gableLeft:+w.gableLeft||0, gableRight:+w.gableRight||0, openings, geometry:pieces, items, wallAreaM2:gross, netAreaM2:net, areaWallM2:areaWall, areaGableM2:areaGable, warnings };
+    return { name:w.name, width:w.width, height:w.height, depth:g.depth, wallType:w.wallType, faces:w.faces, hasGable:hasGable(w), gableLeft:+w.gableLeft||0, gableRight:+w.gableRight||0, openings, geometry:pieces, items, wallAreaM2:gross, netAreaM2:net, areaWallM2:areaWall, areaGableM2:areaGable, warnings };
   }
 
   function addJunctionReinforcement(wallsData, g){
@@ -469,7 +484,9 @@
   function optimizeCuts(walls, g){
     const pieces = [];
     walls.forEach(w => (w.items||[]).forEach(it => (it.pieces||[]).forEach(p => {
-      pieces.push({ ...p, wall:w.name, wallId:w.id, section:`${g.face}×${g.depth} mm` });
+      const faceMm = (p.section?.w ?? g.face/10)*10;
+      const depthMm = (p.section?.d ?? (w.depth ?? g.depth)/10)*10;
+      pieces.push({ ...p, wall:w.name, wallId:w.id, section:`${faceMm}×${depthMm} mm` });
     })));
     const bySection = {};
     pieces.forEach(p => { (bySection[p.section] ||= []).push(p); });

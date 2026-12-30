@@ -95,8 +95,33 @@
     return Number.isFinite(n) ? n : (fallback ?? 0);
   }
 
+  const MAX_IMPORT_BYTES = 10 * 1024 * 1024;
+  const storageFailures = new Set();
+  const storageFailureLabels = { projects:'proyectos', preferences:'preferencias', theme:'tema' };
+  function showStorageFailure(key, context, error){
+    console.warn(context, error);
+    storageFailures.add(key);
+    const status = $('storageStatus');
+    if(status){
+      const failed = [...storageFailures].map(item => storageFailureLabels[item]).join(', ');
+      status.textContent = `No se guardaron ${failed}. Descargá una copia desde “Copia” antes de cerrar esta página.`;
+      status.hidden = false;
+    }
+  }
+  function clearStorageFailure(key){
+    storageFailures.delete(key);
+    const status = $('storageStatus');
+    if(status){
+      status.hidden = storageFailures.size === 0;
+      if(storageFailures.size){
+        const failed = [...storageFailures].map(item => storageFailureLabels[item]).join(', ');
+        status.textContent = `No se guardaron ${failed}. Descargá una copia desde “Copia” antes de cerrar esta página.`;
+      }
+    }
+  }
+
   function loadPrefs(){ try{ const p = JSON.parse(localStorage.getItem(PREFS)||'null'); if(p && typeof p === 'object') prefs = { ...prefs, ...p }; }catch(e){} }
-  function savePrefs(){ try{ localStorage.setItem(PREFS, JSON.stringify(prefs)); }catch(e){} }
+  function savePrefs(){ try{ localStorage.setItem(PREFS, JSON.stringify(prefs)); clearStorageFailure('preferences'); }catch(e){ showStorageFailure('preferences', 'No se pudieron guardar las preferencias.', e); } }
 
   const defaults = () => ({
     spacing:40, face:38, depth:89, topLayers:2, headerLayers:2, sillLayers:1, blocking:'no', blockingSpacing:120,
@@ -127,7 +152,7 @@
 
   function normalizeProject(p){
     if(!p) return p;
-    if(!p.walls || !Array.isArray(p.walls)) p.walls = [makeWall('Pared 1')];
+    if(!Array.isArray(p.walls) || !p.walls.length) p.walls = [makeWall('Pared 1')];
     if(!p.plates || !Array.isArray(p.plates) || !p.plates.length) p.plates = makeDefaultPlatesCatalog();
     p.walls.forEach(w => normalizeWall(w));
     p.settings = { ...defaults(), ...(p.settings||{}) };
@@ -148,6 +173,7 @@
     if(w.y === undefined) w.y = 0;
     if(w.width === undefined) w.width = 300;
     if(w.angle === undefined) w.angle = 0;
+    if(!Array.isArray(w.openings)) w.openings = [];
     if(w.wallType !== 'internal' && w.wallType !== 'perimeter') w.wallType = 'perimeter';
     if(!w.faces || typeof w.faces !== 'object') w.faces = { A:{kind:'default'}, B:{kind:'default'} };
     ['A','B'].forEach(side => {
@@ -157,6 +183,112 @@
     });
     (w.openings||[]).forEach(o => { if(o.jackStuds === undefined) o.jackStuds = 1; });
     return w;
+  }
+
+  function isRecord(value){ return !!value && typeof value === 'object' && !Array.isArray(value); }
+  function validateImportedProject(p){
+    if(!isRecord(p)) throw new Error('Cada proyecto debe ser un objeto.');
+    if(p.id !== undefined && typeof p.id !== 'string') throw new Error('El identificador del proyecto no es válido.');
+    if(p.name !== undefined && typeof p.name !== 'string') throw new Error('El nombre del proyecto no es válido.');
+    if(!Array.isArray(p.walls) || !p.walls.length) throw new Error('El proyecto debe contener al menos una pared.');
+    if(p.settings !== undefined && !isRecord(p.settings)) throw new Error('La configuración del proyecto no es válida.');
+    if(p.client !== undefined && !isRecord(p.client)) throw new Error('Los datos del cliente no son válidos.');
+    if(p.plates !== undefined && !Array.isArray(p.plates)) throw new Error('El catálogo de placas no es válido.');
+
+    const numericSettings = ['spacing','face','depth','topLayers','headerLayers','sillLayers','blockingSpacing','kerf','waste','plateWaste'];
+    for(const key of numericSettings){
+      if(p.settings && p.settings[key] !== undefined && (typeof p.settings[key] !== 'number' || !Number.isFinite(p.settings[key]))) {
+        throw new Error(`El valor de configuración "${key}" no es válido.`);
+      }
+    }
+    if(p.settings){
+      for(const [key, min, max] of [['spacing',20,1000],['face',1,500],['depth',1,1000],['blockingSpacing',1,1000],['kerf',0,100],['waste',0,100],['plateWaste',0,100]]){
+        const value = p.settings[key];
+        if(value !== undefined && (value < min || value > max)) throw new Error(`El valor de configuración "${key}" está fuera de rango.`);
+      }
+      for(const [key, allowed] of [['topLayers',[1,2]],['headerLayers',[1,2,3]],['sillLayers',[1,2]]]){
+        if(p.settings[key] !== undefined && !allowed.includes(p.settings[key])) throw new Error(`El valor de configuración "${key}" no es compatible.`);
+      }
+    }
+    const numericWallFields = ['width','height','x','y','angle','gableLeft','gableRight','depth'];
+    p.walls.forEach((wall, wi) => {
+      if(!isRecord(wall)) throw new Error(`La pared ${wi+1} no es válida.`);
+      if(wall.id !== undefined && typeof wall.id !== 'string') throw new Error(`El identificador de la pared ${wi+1} no es válido.`);
+      if(wall.name !== undefined && typeof wall.name !== 'string') throw new Error(`El nombre de la pared ${wi+1} no es válido.`);
+      for(const key of numericWallFields){
+        if(wall[key] !== undefined && (typeof wall[key] !== 'number' || !Number.isFinite(wall[key]))) {
+          throw new Error(`El valor "${key}" de la pared ${wi+1} no es válido.`);
+        }
+      }
+      for(const key of ['width','height']){
+        if(wall[key] !== undefined && (wall[key] <= 0 || wall[key] > 10000)) throw new Error(`La dimensión "${key}" de la pared ${wi+1} está fuera de rango.`);
+      }
+      if(wall.depth !== undefined && (wall.depth < 20 || wall.depth > 1000)) throw new Error(`La profundidad de sección de la pared ${wi+1} debe estar entre 20 y 1000 mm.`);
+      if(wall.angle !== undefined && (wall.angle < 0 || wall.angle > 360)) throw new Error(`El ángulo de la pared ${wi+1} está fuera de rango.`);
+      if(wall.openings !== undefined && !Array.isArray(wall.openings)) throw new Error(`Las aberturas de la pared ${wi+1} no son válidas.`);
+      (wall.openings || []).forEach((opening, oi) => {
+        if(!isRecord(opening) || !['door','window'].includes(opening.type)) throw new Error(`La abertura ${oi+1} de la pared ${wi+1} no es válida.`);
+        for(const key of ['x','width','height','sill','jackStuds','headerDepthIn']){
+          if(opening[key] !== undefined && (typeof opening[key] !== 'number' || !Number.isFinite(opening[key]))) {
+            throw new Error(`El valor "${key}" de la abertura ${oi+1} no es válido.`);
+          }
+        }
+        if(!Number.isFinite(opening.x) || !Number.isFinite(opening.width) || !Number.isFinite(opening.height)) {
+          throw new Error(`La abertura ${oi+1} de la pared ${wi+1} no tiene dimensiones completas.`);
+        }
+        if(opening.width <= 0 || opening.height <= 0 || (opening.jackStuds !== undefined && ![1,2,3].includes(opening.jackStuds))) {
+          throw new Error(`Las dimensiones o apoyos de la abertura ${oi+1} de la pared ${wi+1} están fuera de rango.`);
+        }
+        if(opening.headerDepthIn !== undefined && (opening.headerDepthIn <= 0 || opening.headerDepthIn > 40)) {
+          throw new Error(`La altura de canto del dintel de la abertura ${oi+1} debe estar entre 0,1 y 40 pulgadas.`);
+        }
+      });
+    });
+    (p.plates || []).forEach((plate, i) => {
+      if(!isRecord(plate) || typeof plate.name !== 'string' || typeof plate.type !== 'string') throw new Error(`La placa ${i+1} no es válida.`);
+      if(plate.id !== undefined && typeof plate.id !== 'string') throw new Error(`El identificador de la placa ${i+1} no es válido.`);
+      for(const key of ['thickness','w','h']){
+        if(typeof plate[key] !== 'number' || !Number.isFinite(plate[key]) || plate[key] <= 0 || plate[key] > 1000) throw new Error(`La dimensión "${key}" de la placa ${i+1} no es válida.`);
+      }
+    });
+    if(p.client){
+      for(const key of ['name','doc','phone','email','address','city','quoteNumber','notes']){
+        if(p.client[key] !== undefined && typeof p.client[key] !== 'string') throw new Error(`El dato "${key}" del cliente no es válido.`);
+      }
+    }
+  }
+  function isSafeImportId(id){
+    return typeof id === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(id) && !['__proto__','constructor','prototype'].includes(id);
+  }
+  function uniqueImportId(prefix, used){
+    let id;
+    do{ id = prefix+Date.now()+Math.random().toString(36).slice(2,8); }while(used.has(id));
+    used.add(id);
+    return id;
+  }
+  function prepareImportedProject(raw, usedProjectIds){
+    const imported = JSON.parse(JSON.stringify(raw));
+    validateImportedProject(imported);
+    if(!isSafeImportId(imported.id) || usedProjectIds.has(imported.id)) imported.id = uniqueImportId('p', usedProjectIds);
+    else usedProjectIds.add(imported.id);
+
+    const wallIds = new Set();
+    imported.walls.forEach((wall, i) => {
+      if(!isSafeImportId(wall.id) || wallIds.has(wall.id)) wall.id = uniqueImportId('w', wallIds);
+      else wallIds.add(wall.id);
+      if(!wall.name) wall.name = `Pared ${i+1}`;
+    });
+    const plateIds = new Set();
+    (imported.plates || []).forEach(plate => {
+      if(!isSafeImportId(plate.id) || plateIds.has(plate.id)) plate.id = uniqueImportId('pl', plateIds);
+      else plateIds.add(plate.id);
+    });
+    normalizeProject(imported);
+    return imported;
+  }
+  async function readImportJson(file){
+    if(file.size > MAX_IMPORT_BYTES) throw new Error('El archivo supera el límite de 10 MB.');
+    return JSON.parse(await file.text());
   }
 
   function migrateLegacy(){
@@ -228,7 +360,7 @@
     }
   }
 
-  function persist(){ try{ db.projects[db.activeProjectId].updatedAt = Date.now(); localStorage.setItem(STORE_V8, JSON.stringify(db)); try{ localStorage.removeItem(STORE_V7); }catch(e){} }catch(e){ console.warn('Persist falló', e); } }
+  function persist(){ try{ db.projects[db.activeProjectId].updatedAt = Date.now(); localStorage.setItem(STORE_V8, JSON.stringify(db)); try{ localStorage.removeItem(STORE_V7); }catch(e){} clearStorageFailure('projects'); }catch(e){ showStorageFailure('projects', 'Persist falló.', e); } }
   function bindActiveProject(){ project = db.projects[db.activeProjectId]; normalizeProject(project); uid = Math.max(1, ...Object.values(db.projects||{}).flatMap(p => p.walls||[]).map(w => parseInt(String(w.id).replace(/\D/g,''),10)||0)) + 1; }
   function save(){ if(project){ project.settings = readSettings(); project.client = readClient(); } persist(); }
 
@@ -390,17 +522,23 @@
   $('importAllFile').addEventListener('change', async e => {
     const f = e.target.files[0]; if(!f) return;
     try{
-      const data = JSON.parse(await f.text());
-      if(!data || !data.projects || typeof data.projects !== 'object') throw new Error('El archivo no tiene el formato esperado.');
+      const data = await readImportJson(f);
+      if(!isRecord(data) || !isRecord(data.projects) || !Object.keys(data.projects).length) throw new Error('El archivo no contiene una colección de proyectos válida.');
+      const usedIds = new Set(Object.keys(db.projects));
+      const staged = Object.entries(data.projects).map(([, raw]) => {
+        const requestedId = isRecord(raw) ? raw.id : null;
+        const collision = typeof requestedId === 'string' && usedIds.has(requestedId);
+        const imported = prepareImportedProject(raw, usedIds);
+        if(collision) imported.name += ' (importado)';
+        return imported;
+      });
+      save();
       pushUndoSnapshot('importar todos', true);
-      let imported = 0;
-      for(const [oldId, p] of Object.entries(data.projects)){
-        const np = JSON.parse(JSON.stringify(p));
-        if(db.projects[np.id]){ np.id = 'p'+Date.now()+Math.random().toString(36).slice(2,6); np.name = (np.name||'Proyecto')+' (importado)'; }
-        normalizeProject(np); db.projects[np.id] = np; imported++;
-      }
+      const nextProjects = { ...db.projects };
+      staged.forEach(imported => { nextProjects[imported.id] = imported; });
+      db.projects = nextProjects;
       persist(); renderProjectSwitcher();
-      alert('Importados '+imported+' proyecto(s).');
+      alert('Importados '+staged.length+' proyecto(s).');
     }catch(err){ alert('No se pudo importar: '+err.message); }
     e.target.value = '';
   });
@@ -426,17 +564,18 @@
   $('restoreFile').addEventListener('change', async e => {
     const f = e.target.files && e.target.files[0]; if(!f) return;
     try{
-      const raw = JSON.parse(await f.text());
+      const raw = await readImportJson(f);
       let toAdd = null;
       if(raw && raw.project && raw.project.walls){ toAdd = raw.project; }
-      else if(raw && raw.projects && typeof raw.projects === 'object'){ const first = Object.values(raw.projects)[0]; if(first) toAdd = first; }
+      else if(isRecord(raw) && isRecord(raw.projects)){ const first = Object.values(raw.projects)[0]; if(first) toAdd = first; }
       else if(raw && Array.isArray(raw.walls)){ toAdd = raw; }
-      if(!toAdd || !Array.isArray(toAdd.walls)) throw new Error('El archivo no contiene un proyecto válido.');
-      const np = JSON.parse(JSON.stringify(toAdd));
-      np.id = (np.id && !db.projects[np.id]) ? np.id : 'p'+Date.now()+Math.random().toString(36).slice(2,6);
+      if(!toAdd) throw new Error('El archivo no contiene un proyecto válido.');
+      const requestedId = isRecord(toAdd) ? toAdd.id : null;
+      const collision = typeof requestedId === 'string' && Object.hasOwn(db.projects, requestedId);
+      const np = prepareImportedProject(toAdd, new Set(Object.keys(db.projects)));
       if(!np.name) np.name = (np.client && np.client.name) ? np.client.name : 'Proyecto importado';
-      if(db.projects[np.id]) np.name = np.name + ' (importado)';
-      normalizeProject(np);
+      if(collision) np.name += ' (importado)';
+      save();
       pushUndoSnapshot('restaurar proyecto', true);
       db.projects[np.id] = np; db.activeProjectId = np.id; bindActiveProject(); persist();
       Object.keys(wallOpenState).forEach(k => delete wallOpenState[k]);
@@ -497,7 +636,7 @@
     if(!(gRaw.spacing >= 20 && gRaw.face > 0 && gRaw.depth > 0 && gRaw.blockingSpacing > 0)){
       return '<div class="alert">Revisá separación y dimensiones de sección en Configuración.</div>';
     }
-    const gCalc = { ...gRaw, waste: gRaw.waste/100 };
+    const gCalc = { ...gRaw, depth:w.depth??gRaw.depth, waste: gRaw.waste/100 };
     const errs = WFEngine.validateWall(w, gCalc);
     if(errs.length){
       return `<div class="alert">${errs.map(e => esc(e)).join('<br>')}</div>`;
@@ -510,7 +649,7 @@
     const legend = `<div class="legend"><span style="--c:#1f4e79">Soleras</span><span style="--c:#e07a2c">Montantes comunes</span><span style="--c:#c0392b">Montantes laterales (king)</span><span style="--c:#7b4d9e">Jambas de dintel (jack)</span><span style="--c:#5c3b7a">Jambas de alféizar</span><span style="--c:#2d8b57">Dinteles</span><span style="--c:#1c8c8c">Alféizares</span><span style="--c:#b8458c">Montantes cortos</span><span style="--c:#d4a017">Cadenetas</span><span style="--c:#b8930a">Bloqueo de empalme</span><span style="--c:#0f766e">Gable rafter</span><span style="--c:#14b8a6">Gable montantes</span></div>`;
     return `
       <div class="schematic-preview-head">
-        <span><strong>Vista previa:</strong> ${esc(wallCalc.name)} · ${wallCalc.width} × ${wallCalc.height} cm${tTxt}${gTxt}</span>
+        <span><strong>Vista previa:</strong> ${esc(wallCalc.name)} · ${wallCalc.width} × ${wallCalc.height} cm · sección ${gRaw.face}×${wallCalc.depth} mm${tTxt}${gTxt}</span>
         <button type="button" class="small" data-close-preview="${w.id}">✕ Cerrar</button>
       </div>
       <div class="schematic">${svg}</div>
@@ -527,7 +666,8 @@
       const nOpen = (w.openings || []).length;
       const gableTxt = WFEngine.hasGable(w) ? ` · gable ${w.gableLeft}→${w.gableRight}` : '';
       const typeTxt = w.wallType === 'internal' ? ' · interna' : ' · perimetral';
-      const meta = `${w.width}×${w.height} cm${typeTxt}${gableTxt} · ${nOpen} abertura${nOpen === 1?'':'s'} · X${w.x??0} Y${w.y??0} · ${w.angle??0}°`;
+      const sectionDepth = Number(w.depth) > 0 ? Number(w.depth) : (Number($('depth')?.value)||89);
+      const meta = `${w.width}×${w.height} cm · sección ${$('face')?.value||38}×${sectionDepth} mm${typeTxt}${gableTxt} · ${nOpen} abertura${nOpen === 1?'':'s'} · X${w.x??0} Y${w.y??0} · ${w.angle??0}°`;
       const isOpen = !!wallOpenState[w.id];
       const faceAHint = (w.wallType === 'perimeter') ? 'exterior' : 'interior';
       const faceBHint = 'interior';
@@ -555,6 +695,7 @@
             <div class="grid" style="margin-top:12px">
               <div class="field"><label>Largo de pared (cm)</label><input type="number" min="1" data-wall="${w.id}" data-field="width" value="${w.width}"></div>
               <div class="field"><label>Altura de pared (cm)</label><input type="number" min="1" data-wall="${w.id}" data-field="height" value="${w.height}"></div>
+              <div class="field"><label>Profundidad de sección (mm; vacío = general)</label><input type="number" min="20" max="1000" step="1" data-wall="${w.id}" data-field="depth" value="${w.depth??''}"></div>
               <div class="field"><label>Tipo de pared</label>
                 <select data-wall="${w.id}" data-field="wallType">
                   <option value="perimeter" ${w.wallType === 'perimeter'?'selected':''}>Perimetral (da al exterior)</option>
@@ -604,7 +745,7 @@
       const opRoot = el.querySelector('#openings-'+w.id);
       (w.openings || []).forEach((op, oi) => {
         const o = document.createElement('div'); o.className = 'opening';
-        o.innerHTML = `<div class="opening-head"><strong>${op.type === 'door'?'🚪 Puerta':'🪟 Ventana'} ${oi+1}</strong><button class="danger small" data-remove-opening="${w.id}" data-index="${oi}">Quitar</button></div><div class="grid"><div class="field"><label>Tipo</label><select data-opening="${w.id}" data-index="${oi}" data-field="type"><option value="door" ${op.type === 'door'?'selected':''}>Puerta</option><option value="window" ${op.type === 'window'?'selected':''}>Ventana</option></select></div><div class="field"><label>Posición desde izquierda X (cm)</label><input type="number" min="0" data-opening="${w.id}" data-index="${oi}" data-field="x" value="${op.x}"></div><div class="field"><label>Ancho (cm)</label><input type="number" min="1" data-opening="${w.id}" data-index="${oi}" data-field="width" value="${op.width}"></div><div class="field"><label>Alto (cm)</label><input type="number" min="1" data-opening="${w.id}" data-index="${oi}" data-field="height" value="${op.height}"></div><div class="field ${op.type === 'door'?'hidden':''}"><label>Altura de antepecho (cm)</label><input type="number" min="0" data-opening="${w.id}" data-index="${oi}" data-field="sill" value="${op.sill||0}"></div><div class="field"><label>Jack studs por lado</label><select data-opening="${w.id}" data-index="${oi}" data-field="jackStuds"><option value="1" ${op.jackStuds === 1?'selected':''}>1</option><option value="2" ${op.jackStuds === 2?'selected':''}>2</option><option value="3" ${op.jackStuds === 3?'selected':''}>3</option></select></div></div>`;
+        o.innerHTML = `<div class="opening-head"><strong>${op.type === 'door'?'🚪 Puerta':'🪟 Ventana'} ${oi+1}</strong><button class="danger small" data-remove-opening="${w.id}" data-index="${oi}">Quitar</button></div><div class="grid"><div class="field"><label>Tipo</label><select data-opening="${w.id}" data-index="${oi}" data-field="type"><option value="door" ${op.type === 'door'?'selected':''}>Puerta</option><option value="window" ${op.type === 'window'?'selected':''}>Ventana</option></select></div><div class="field"><label>Posición desde izquierda X (cm)</label><input type="number" min="0" data-opening="${w.id}" data-index="${oi}" data-field="x" value="${op.x}"></div><div class="field"><label>Ancho (cm)</label><input type="number" min="1" data-opening="${w.id}" data-index="${oi}" data-field="width" value="${op.width}"></div><div class="field"><label>Alto (cm)</label><input type="number" min="1" data-opening="${w.id}" data-index="${oi}" data-field="height" value="${op.height}"></div><div class="field ${op.type === 'door'?'hidden':''}"><label>Altura de antepecho (cm)</label><input type="number" min="0" data-opening="${w.id}" data-index="${oi}" data-field="sill" value="${op.sill||0}"></div><div class="field"><label>Altura de canto del dintel (pulgadas; vacío = pared)</label><input type="number" min="0.1" max="40" step="0.25" placeholder="4, 8 o 10" data-opening="${w.id}" data-index="${oi}" data-field="headerDepthIn" value="${op.headerDepthIn??''}"></div><div class="field"><label>Jack studs por lado</label><select data-opening="${w.id}" data-index="${oi}" data-field="jackStuds"><option value="1" ${op.jackStuds === 1?'selected':''}>1</option><option value="2" ${op.jackStuds === 2?'selected':''}>2</option><option value="3" ${op.jackStuds === 3?'selected':''}>3</option></select></div></div>`;
         opRoot.appendChild(o);
       });
     });
@@ -639,6 +780,19 @@
           }
           return;
         }
+        if(field === 'depth'){
+          const value = t.value.trim();
+          const depth = Number(value);
+          if(value && (!Number.isFinite(depth) || depth < 20 || depth > 1000)){
+            alert('La profundidad de sección debe estar entre 20 y 1000 mm, o dejala vacía para usar el valor general.');
+            return;
+          }
+          pushUndoSnapshot('editar profundidad de pared', true);
+          if(value) w.depth = depth;
+          else delete w.depth;
+          save(); renderWalls(); renderPlan();
+          return;
+        }
         pushUndoSnapshot(`editar ${field}`, false);
         if(field === 'nameA' || field === 'nameB'){
           w[field] = t.value;
@@ -667,7 +821,25 @@
     }
     if(t.dataset.opening){
       const w = project.walls.find(x => x.id === t.dataset.opening), o = w?.openings[+t.dataset.index];
-      if(o){ pushUndoSnapshot(`editar abertura`, false); if(t.dataset.field === 'jackStuds'){ o.jackStuds = +t.value; } else { o[t.dataset.field] = t.dataset.field === 'type' ? t.value : +t.value; if(t.dataset.field === 'type' && o.type === 'door') o.sill = 0; } renderWalls(); renderPlan(); save(); }
+      if(o){
+        const field = t.dataset.field;
+        if(field === 'headerDepthIn'){
+          const value = t.value.trim();
+          const inches = Number(value);
+          if(value && (!Number.isFinite(inches) || inches <= 0 || inches > 40)){
+            alert('Ingresá una altura de canto entre 0,1 y 40 pulgadas, o dejala vacía para usar la profundidad de la pared.');
+            return;
+          }
+          pushUndoSnapshot('editar altura de dintel', true);
+          if(value) o.headerDepthIn = inches;
+          else delete o.headerDepthIn;
+        }else{
+          pushUndoSnapshot('editar abertura', false);
+          if(field === 'jackStuds') o.jackStuds = +t.value;
+          else { o[field] = field === 'type' ? t.value : +t.value; if(field === 'type' && o.type === 'door') o.sill = 0; }
+        }
+        renderWalls(); renderPlan(); save();
+      }
     }
   });
 
@@ -830,6 +1002,7 @@
     const walls = project.walls || [];
     if(!walls.length){ root.innerHTML = '<div class="empty">No hay paredes.</div>'; return; }
 
+    const depthVal = safeNum($('depth')?.value, 89) || 89;
     const safeWalls = walls.map(w => ({
       ...w,
       x: safeNum(w.x, 0),
@@ -837,6 +1010,7 @@
       width: Math.max(1, safeNum(w.width, 1)),
       height: Math.max(1, safeNum(w.height, 240)),
       angle: ((safeNum(w.angle, 0) % 360) + 360) % 360,
+      depth: Number(w.depth) > 0 ? Number(w.depth) : depthVal,
       gableLeft: safeNum(w.gableLeft, 0),
       gableRight: safeNum(w.gableRight, 0),
       openings: Array.isArray(w.openings) ? w.openings : []
@@ -880,8 +1054,6 @@
       return;
     }
     const pt = p => ({ x: pad + (safeNum(p.x,0) - minX) * scale, y: pad + (maxY - safeNum(p.y,0)) * scale });
-    const depthVal = safeNum($('depth')?.value, 89) || 89;
-    const th = Math.max(5, depthVal/10 * scale);
     const mids = safeWalls.map(w => {
       const e0 = pt({ x:w.x, y:w.y });
       const rad = w.angle*Math.PI/180;
@@ -906,6 +1078,7 @@
     html += `<g transform="rotate(${viewState.rot} ${svgW/2} ${svgH/2})">`;
 
     safeWalls.forEach(w => {
+      const th = Math.max(5, w.depth/10 * scale);
       const rad = w.angle*Math.PI/180;
       const ux = Math.cos(rad), uy = Math.sin(rad);
       const p0 = { x:w.x, y:w.y };
@@ -1087,8 +1260,8 @@
       : '<p class="muted">No se detectaron encuentros. Para unir dos paredes, hacé coincidir el extremo de una con el extremo de la otra (L) o con un punto intermedio (T).</p>';
 
     const showFaceCols = showNames;
-    const openingRows=safeWalls.flatMap(w=>(w.openings||[]).map((o,i)=>`<tr><td>${esc(w.name)}</td><td>${o.type==='door'?'Puerta':'Ventana'} ${i+1}</td><td>${Number(o.x||0).toFixed(1)} cm</td><td>${Number(o.width||0).toFixed(1)} × ${Number(o.height||0).toFixed(1)} cm</td><td>${o.type==='door'?'—':Number(o.sill||0).toFixed(1)+' cm'}</td><td>${(Number(o.x||0)+Number(o.width||0)).toFixed(1)} cm</td></tr>`)).join('');
-    $('planWallList').innerHTML = `<div class="card"><h3>Posición de paredes</h3><div class="table-wrap"><table><thead><tr>${showNames?'<th>Pared</th>':''}${showFaceCols?'<th>Cara A</th><th>Cara B</th>':''}<th>Inicio X</th><th>Inicio Y</th><th>Final X</th><th>Final Y</th><th>Largo</th><th>Altura</th><th>Ángulo</th><th>Tipo</th><th>Gable</th></tr></thead><tbody>${safeWalls.map(w => { const rad = w.angle*Math.PI/180; const fx = w.x + w.width*Math.cos(rad); const fy = w.y + w.width*Math.sin(rad); const typeTxt = w.wallType === 'internal'?'Interna':'Perimetral'; return `<tr>${showNames?'<td>'+esc(w.name)+'</td>':''}${showFaceCols?`<td>${w.nameA?esc(w.nameA):'<span class="muted">—</span>'}</td><td>${w.nameB?esc(w.nameB):'<span class="muted">—</span>'}</td>`:''}<td>${w.x.toFixed(1)}</td><td>${w.y.toFixed(1)}</td><td>${fx.toFixed(1)}</td><td>${fy.toFixed(1)}</td><td>${w.width.toFixed(1)} cm</td><td>${w.height.toFixed(1)} cm</td><td>${w.angle.toFixed(1)}°</td><td>${typeTxt}</td><td>${WFEngine.hasGable(w)?w.gableLeft+'→'+w.gableRight:'—'}</td></tr>`; }).join('')}</tbody></table></div>${openingRows?`<h3 style="margin-top:18px">Aberturas y cotas</h3><div class="table-wrap"><table><thead><tr><th>Pared</th><th>Tipo</th><th>Inicio desde pared</th><th>Ancho × alto</th><th>Antepecho</th><th>Final</th></tr></thead><tbody>${openingRows}</tbody></table></div>`:'<p class="muted">No hay aberturas cargadas.</p>'}</div>`;
+    const openingRows=safeWalls.flatMap(w=>(w.openings||[]).map((o,i)=>`<tr><td>${esc(w.name)}</td><td>${o.type==='door'?'Puerta':'Ventana'} ${i+1}</td><td>${Number(o.x||0).toFixed(1)} cm</td><td>${Number(o.width||0).toFixed(1)} × ${Number(o.height||0).toFixed(1)} cm</td><td>${o.type==='door'?'—':Number(o.sill||0).toFixed(1)+' cm'}</td><td>${(Number(o.x||0)+Number(o.width||0)).toFixed(1)} cm</td><td>${(Number(o.headerDepthIn)||w.depth/25.4).toFixed(2)} in</td></tr>`)).join('');
+    $('planWallList').innerHTML = `<div class="card"><h3>Posición de paredes</h3><div class="table-wrap"><table><thead><tr>${showNames?'<th>Pared</th>':''}${showFaceCols?'<th>Cara A</th><th>Cara B</th>':''}<th>Inicio X</th><th>Inicio Y</th><th>Final X</th><th>Final Y</th><th>Largo</th><th>Altura</th><th>Sección (mm)</th><th>Ángulo</th><th>Tipo</th><th>Gable</th></tr></thead><tbody>${safeWalls.map(w => { const rad = w.angle*Math.PI/180; const fx = w.x + w.width*Math.cos(rad); const fy = w.y + w.width*Math.sin(rad); const typeTxt = w.wallType === 'internal'?'Interna':'Perimetral'; return `<tr>${showNames?'<td>'+esc(w.name)+'</td>':''}${showFaceCols?`<td>${w.nameA?esc(w.nameA):'<span class="muted">—</span>'}</td><td>${w.nameB?esc(w.nameB):'<span class="muted">—</span>'}</td>`:''}<td>${w.x.toFixed(1)}</td><td>${w.y.toFixed(1)}</td><td>${fx.toFixed(1)}</td><td>${fy.toFixed(1)}</td><td>${w.width.toFixed(1)} cm</td><td>${w.height.toFixed(1)} cm</td><td>${safeNum($('face')?.value,38)}×${w.depth} mm</td><td>${w.angle.toFixed(1)}°</td><td>${typeTxt}</td><td>${WFEngine.hasGable(w)?w.gableLeft+'→'+w.gableRight:'—'}</td></tr>`; }).join('')}</tbody></table></div>${openingRows?`<h3 style="margin-top:18px">Aberturas y cotas</h3><div class="table-wrap"><table><thead><tr><th>Pared</th><th>Tipo</th><th>Inicio desde pared</th><th>Ancho × alto</th><th>Antepecho</th><th>Final</th><th>Dintel de canto</th></tr></thead><tbody>${openingRows}</tbody></table></div>`:'<p class="muted">No hay aberturas cargadas.</p>'}</div>`;
 
     bindHoverListeners();
     bindPlanInteractions();
@@ -1552,7 +1725,7 @@
           <div class="cut-board" data-board-number="${b.number}">
             <div class="cut-board-header">
               <span class="cut-board-title">Tabla ${b.number} ${badge}</span>
-              <span class="cut-board-meta">${(b.length||0).toFixed(1)} cm · ${(b.parts||[]).length} corte(s)${remaining > 0.5 ? ' · sobrante ' + remaining.toFixed(1) + ' cm' : ''}</span>
+              <span class="cut-board-meta">${esc(b.section||'Sección general')} · ${(b.length||0).toFixed(1)} cm · ${(b.parts||[]).length} corte(s)${remaining > 0.5 ? ' · sobrante ' + remaining.toFixed(1) + ' cm' : ''}</span>
             </div>
             <div class="cut-board-bar">
               ${piecesHTML}${offcutHTML}
@@ -1731,7 +1904,7 @@
           return `<label class="schematic-chip"><input type="checkbox" data-piece-filter="${w.id}" data-group="${k}" ${checked}> ${PIECE_GROUP_LABELS[k] || k}</label>`;
         }).join('');
         html += `<details ${i === 0?'open':''} data-schematic-details="${w.id}">`;
-        html += `<summary>${esc(w.name)} · ${w.width} × ${w.height} cm${tTxt}${gTxt}</summary>`;
+        html += `<summary>${esc(w.name)} · ${w.width} × ${w.height} cm · sección ${g.face}×${w.depth} mm${tTxt}${gTxt}</summary>`;
         if(chipsHTML){
           html += `<div class="schematic-controls no-print"><span class="schematic-controls-label">Mostrar:</span>${chipsHTML}</div>`;
         }
@@ -1764,7 +1937,7 @@
     const drawDims = showDims !== false;
     const fs = filters || { soleras:true, montantes:true, dinteles:true, alfeizares:true, cadenetas:true, bloqueos:true, refuerzos:true, gable:true, otros:true };
     const ptMap = pieceToTable || new Map();
-    const f = g.face/10, d = g.depth/10;
+    const f = g.face/10, d = Number(w.depth ?? g.depth)/10;
     const gL = w.hasGable ? Math.max(0, Number(w.gableLeft)||0) : 0;
     const gR = w.hasGable ? Math.max(0, Number(w.gableRight)||0) : 0;
     const totalH = w.height + Math.max(gL, gR);
@@ -1928,7 +2101,7 @@
     // Soleras y alféizar acostados (alto f); dinteles de canto (alto d).
     const horizontalCanto = new Set(['Dintel']);
     const visibleGeometry = w.geometry.filter(p => {
-      // Mostrar todas las capas del dintel compuesto (2 de canto + 1 acostada).
+      // Mostrar todas las capas configuradas del dintel compuesto.
       if(p.type === 'Alféizar' && p.layerIndex !== undefined && p.layerIndex !== 0) return false;
       const grp = pieceGroup(p.type);
       return fs[grp] !== false;
@@ -1957,7 +2130,9 @@
       }
       if(p.axis === 'v'){ ww = Math.max(1.5, f*scale); hh = Math.max(1.5, p.len*scale); xx = padX+p.x*scale; yy = padTop+(totalH-p.y-p.len)*scale; }
       else {
-        const hAlto = horizontalCanto.has(p.type) ? d : f;
+        const hAlto = p.type === 'Dintel'
+          ? (p.section?.d ?? d)
+          : horizontalCanto.has(p.type) ? d : f;
         ww = Math.max(1.5, p.len*scale);
         hh = Math.max(1.5, hAlto*scale);
         xx = padX+p.x*scale;
@@ -2221,7 +2396,11 @@
 
   function slugify(s){ return String(s||'proyecto').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'_').replace(/^_+|_+$/g,'')||'proyecto'; }
 
-  $('themeBtn').onclick = () => { document.body.classList.toggle('dark'); localStorage.setItem('woodframing_theme_v7', document.body.classList.contains('dark')?'dark':'light'); };
+  $('themeBtn').onclick = () => {
+    document.body.classList.toggle('dark');
+    try{ localStorage.setItem('woodframing_theme_v7', document.body.classList.contains('dark')?'dark':'light'); clearStorageFailure('theme'); }
+    catch(e){ showStorageFailure('theme', 'No se pudo guardar el tema.', e); }
+  };
   $('undoBtn').onclick = undoLast;
 
   document.querySelectorAll('[data-panel]').forEach(b => b.onclick = () => {
