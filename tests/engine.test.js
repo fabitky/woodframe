@@ -1,0 +1,106 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+
+global.window = global;
+require('../engine.js');
+
+const projectRoot = path.join(__dirname, '..');
+
+test('computes the configured number of header layers', () => {
+  const wall = {
+    id: 'w1',
+    name: 'Pared',
+    width: 400,
+    height: 240,
+    gableEnabled: false,
+    gableLeft: 0,
+    gableRight: 0,
+    x: 0,
+    y: 0,
+    angle: 0,
+    wallType: 'perimeter',
+    openings: [{ type: 'window', x: 120, width: 100, height: 100, sill: 80, jackStuds: 1 }],
+    faces: { A: { kind: 'none' }, B: { kind: 'none' } }
+  };
+  const settings = {
+    spacing: 40,
+    face: 38,
+    depth: 89,
+    topLayers: 2,
+    headerLayers: 1,
+    sillLayers: 1,
+    blocking: 'no',
+    blockingSpacing: 120,
+    kerf: 3,
+    waste: 10,
+    stockLengths: '240,300,360,400,480,600',
+    cornerLType: 'threeStuds',
+    cornerTType: 'blocking',
+    bottomPlateInterrupted: 'si',
+    plateWaste: 10
+  };
+
+  for (const layerCount of [1, 2, 3]) {
+    const result = WFEngine.calc([wall], { ...settings, headerLayers: layerCount }, []);
+    assert.equal(result.walls[0].geometry.filter(piece => piece.type === 'Dintel').length, layerCount);
+  }
+});
+
+test('uses the opening-specific header depth in inches', () => {
+  const opening = { type: 'window', x: 120, width: 100, height: 100, sill: 80, jackStuds: 1, headerDepthIn: 8 };
+  const framing = WFEngine.computeOpeningFraming(opening, { face: 38, depth: 89, topLayers: 2, headerLayers: 2, sillLayers: 1 }, 240);
+  const header = framing.pieces.find(piece => piece.role === 'Dintel');
+
+  assert.equal(header.section.d, 8 * 2.54);
+
+  const wall = { name: 'Pared', width: 400, height: 240, openings: [{ ...opening, height: 130, headerDepthIn: 4 }] };
+  const settings = { face: 38, depth: 89, topLayers: 2, headerLayers: 2, sillLayers: 1 };
+  assert.equal(WFEngine.validateWall(wall, settings).length, 0);
+  wall.openings[0].headerDepthIn = 8;
+  assert.ok(WFEngine.validateWall(wall, settings).some(message => message.includes('no queda altura')));
+});
+
+test('uses each wall section depth in geometry and cutting plans', () => {
+  const walls = [
+    { id: 'w1', name: 'Tabique', width: 300, height: 240, depth: 64, x: 0, y: 0, angle: 0, openings: [], wallType: 'internal', faces: { A: { kind: 'none' }, B: { kind: 'none' } } },
+    { id: 'w2', name: 'Exterior', width: 300, height: 240, depth: 89, x: 0, y: 0, angle: 0, openings: [], wallType: 'perimeter', faces: { A: { kind: 'none' }, B: { kind: 'none' } } }
+  ];
+  const settings = {
+    spacing: 40, face: 38, depth: 89, topLayers: 2, headerLayers: 2, sillLayers: 1,
+    blocking: 'no', blockingSpacing: 120, kerf: 3, waste: 10,
+    stockLengths: '240,300,360,400,480,600', cornerLType: 'threeStuds',
+    cornerTType: 'blocking', bottomPlateInterrupted: 'si', plateWaste: 10
+  };
+  const result = WFEngine.calc(walls, settings, []);
+  const sections = new Set(result.cuts.plan.map(board => board.section));
+
+  assert.equal(result.walls[0].depth, 64);
+  assert.equal(result.walls[1].depth, 89);
+  assert.ok(sections.has('38×64 mm'));
+  assert.ok(sections.has('38×89 mm'));
+});
+
+test('service worker precache contains only files present in the repository', () => {
+  const serviceWorker = fs.readFileSync(path.join(projectRoot, 'sw.js'), 'utf8');
+  const assetsBlock = serviceWorker.match(/const CORE_ASSETS = \[([\s\S]*?)\];/);
+  assert.ok(assetsBlock, 'CORE_ASSETS should be declared');
+  const assets = [...assetsBlock[1].matchAll(/'([^']+)'/g)].map(match => match[1]);
+
+  for (const asset of assets) {
+    assert.ok(fs.existsSync(path.join(projectRoot, asset)), `Missing precache asset: ${asset}`);
+  }
+});
+
+test('web app manifest is valid and references an existing icon', () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(projectRoot, 'manifest.webmanifest'), 'utf8'));
+  assert.equal(manifest.start_url, './');
+  assert.ok(Array.isArray(manifest.icons) && manifest.icons.length > 0);
+
+  for (const icon of manifest.icons) {
+    assert.ok(fs.existsSync(path.join(projectRoot, icon.src)), `Missing manifest icon: ${icon.src}`);
+  }
+});

@@ -1,8 +1,8 @@
 'use strict';
-const CACHE_NAME = 'woodframing-pro-v9.1';
+const CACHE_NAME = 'woodframing-pro-v9.2';
 const CORE_ASSETS = [
   './', './index.html', './styles.css', './engine.js', './app.js',
-  './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png'
+  './manifest.webmanifest', './icon.svg'
 ];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(CORE_ASSETS)).then(() => self.skipWaiting()));
@@ -20,5 +20,5 @@ self.addEventListener('fetch', event => {
       caches.open(CACHE_NAME).then(cache => cache.put(event.request, copy));
     }
     return response;
-  }).catch(() => caches.match('./index.html'))));
+  }).catch(() => event.request.mode === 'navigate' ? caches.match('./index.html') : Response.error())));
 });
