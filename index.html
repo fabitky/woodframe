@@ -52,7 +52,7 @@
 <div id="storageStatus" class="storage-status" role="status" aria-live="polite" hidden></div>
 <main>
 <section id="walls" class="panel active">
-  <div class="between"><div><h2>Paredes del proyecto</h2><p class="muted">Ingresá dimensiones y aberturas. Las medidas se expresan en centímetros.</p></div></div>
+  <div class="panel-intro"><span class="eyebrow">DISEÑO</span><h2>Paredes del proyecto</h2><p class="muted">Definí el tipo y las dimensiones de cada pared; después agregá y configurá sus aberturas.</p></div>
   <div id="wallList"></div>
 </section>
 <section id="plan" class="panel">
@@ -73,10 +73,9 @@
   <div id="planWallList"></div>
 </section>
 <section id="settings" class="panel">
-  <h2>Configuración general</h2>
-  <p class="muted">Parámetros compartidos por todas las paredes del proyecto activo.</p>
+  <div class="panel-intro"><span class="eyebrow">PROYECTO</span><h2>Configuración</h2><p class="muted">Ajustes compartidos, perfiles de estructura, materiales y datos del cliente.</p></div>
   <div class="card">
-    <h3>👤 Cliente</h3>
+    <div class="section-heading"><span class="section-icon">👤</span><div><h3>Cliente y presupuesto</h3><p>Datos que se incluyen en los reportes del proyecto.</p></div></div>
     <div class="grid">
       <div class="field"><label>Nombre / Razón social</label><input id="clientName" type="text" placeholder="Ej: Juan Pérez / Constructora XYZ"></div>
       <div class="field"><label>DNI / CUIT</label><input id="clientDoc" type="text" placeholder="Ej: 20-12345678-9"></div>
@@ -89,24 +88,38 @@
     <div style="margin-top:12px"><label>Notas del cliente</label><textarea id="clientNotes" rows="2" placeholder="Observaciones del cliente, condiciones, etc."></textarea></div>
   </div>
   <div class="card">
-    <h3>Estructura</h3>
-    <div class="grid">
-      <div class="field"><label>Separación entre montantes (cm)</label><input id="spacing" type="number" min="20" step="1" value="40"></div>
-      <div class="field"><label>Ancho de sección (mm)</label><input id="face" type="number" min="20" value="38"></div>
-      <div class="field"><label>Profundidad de sección (mm)</label><input id="depth" type="number" min="30" value="89"></div>
-      <div class="field"><label>Solera superior</label><select id="topLayers"><option value="1">Simple</option><option value="2" selected>Doble</option></select></div>
-      <div class="field"><label>Capas de dintel</label><select id="headerLayers"><option value="1">Simple</option><option value="2" selected>Doble</option><option value="3">Triple</option></select></div>
-      <div class="field"><label>Capas de alféizar</label><select id="sillLayers"><option value="1" selected>Simple</option><option value="2">Doble</option></select></div>
-      <div class="field"><label>Incluir cadenetas</label><select id="blocking"><option value="no">No</option><option value="si">Sí</option></select></div>
-      <div class="field"><label>Separación vertical cadenetas (cm)</label><input id="blockingSpacing" type="number" min="20" value="120"></div>
-      <div class="field"><label>Espesor de corte / sierra (mm)</label><input id="kerf" type="number" min="0" step="0.1" value="3"></div>
-      <div class="field"><label>Desperdicio de madera (%)</label><input id="waste" type="number" min="0" max="100" value="10"></div>
-      <div class="field"><label>Longitudes comerciales (cm, separadas por coma)</label><input id="stockLengths" value="240, 300, 360, 400, 480, 600"></div>
+    <div class="section-heading"><span class="section-icon">🪵</span><div><h3>Perfiles de estructura</h3><p>Elegí una profundidad para muros exteriores y otra para tabiques internos.</p></div></div>
+    <div class="settings-subsection">
+      <h4>Secciones y separación</h4>
+      <div class="grid settings-grid">
+        <div class="field"><label>Separación entre montantes (cm)</label><input id="spacing" type="number" min="20" step="1" value="40"></div>
+        <div class="field"><label>Ancho de sección (mm)</label><input id="face" type="number" min="20" value="38"></div>
+        <div class="field"><label>Profundidad pared externa (mm)</label><input id="externalDepth" type="number" min="20" max="1000" step="1" value="89"><small>Predeterminada para paredes perimetrales.</small></div>
+        <div class="field"><label>Profundidad tabique interno (mm)</label><input id="internalDepth" type="number" min="20" max="1000" step="1" value="64"><small>Predeterminada para paredes internas.</small></div>
+      </div>
+    </div>
+    <div class="settings-subsection">
+      <h4>Soleras y aberturas</h4>
+      <div class="grid settings-grid">
+        <div class="field"><label>Solera superior</label><select id="topLayers"><option value="1">Simple</option><option value="2" selected>Doble</option></select></div>
+        <div class="field"><label>Capas de dintel predeterminadas</label><select id="headerLayers"><option value="1">Simple</option><option value="2" selected>Doble</option><option value="3">Triple</option></select><small>Se puede cambiar en cada abertura.</small></div>
+        <div class="field"><label>Capas de alféizar</label><select id="sillLayers"><option value="1" selected>Simple</option><option value="2">Doble</option></select></div>
+      </div>
+    </div>
+    <div class="settings-subsection">
+      <h4>Cadenetas y compra de madera</h4>
+      <div class="grid settings-grid">
+        <div class="field"><label>Incluir cadenetas</label><select id="blocking"><option value="no">No</option><option value="si">Sí</option></select></div>
+        <div class="field"><label>Separación vertical cadenetas (cm)</label><input id="blockingSpacing" type="number" min="20" value="120"></div>
+        <div class="field"><label>Espesor de corte / sierra (mm)</label><input id="kerf" type="number" min="0" step="0.1" value="3"></div>
+        <div class="field"><label>Desperdicio de madera (%)</label><input id="waste" type="number" min="0" max="100" value="10"></div>
+        <div class="field"><label>Longitudes comerciales (cm, separadas por coma)</label><input id="stockLengths" value="240, 300, 360, 400, 480, 600"></div>
+      </div>
     </div>
     <p class="footnote">El cálculo de dinteles y apoyos es geométrico y de cómputo. La sección estructural debe verificarse según cargas y normativa por un profesional.</p>
   </div>
   <div class="card">
-    <h3>Encuentros y soleras</h3>
+    <div class="section-heading"><span class="section-icon">🔗</span><div><h3>Encuentros</h3><p>Opciones para representar uniones entre paredes.</p></div></div>
     <div class="grid">
       <div class="field"><label>Tipo de esquina L</label><select id="cornerLType"><option value="threeStuds" selected>3 montantes + bloqueo (tradicional)</option><option value="california">California (2 montantes + bloqueo)</option></select></div>
       <div class="field"><label>Tipo de encuentro T</label><select id="cornerTType"><option value="blocking" selected>Bloqueo en pared continua</option><option value="duplicate">Montante duplicado en pared continua</option></select></div>
@@ -114,7 +127,7 @@
     </div>
   </div>
   <div class="card">
-    <h3>🧱 Placas del proyecto</h3>
+    <div class="section-heading"><span class="section-icon">🧱</span><div><h3>Placas del proyecto</h3><p>Catálogo de materiales disponibles para cada cara.</p></div></div>
     <p class="muted">Catálogo de placas disponibles. Cada pared puede usar una placa distinta en cada cara.</p>
     <div id="platesList"></div>
     <div style="margin-top:10px"><strong>Agregar placa</strong></div>
@@ -129,7 +142,7 @@
     <p class="footnote">Cálculo de placas: despiece rectangular con aberturas, gables, rotación de piezas y reutilización de espacios libres. Los gables se estiman por envolvente rectangular conservadora.</p>
   </div>
   <div class="card">
-    <h3>📏 Desperdicio de placas</h3>
+    <div class="section-heading"><span class="section-icon">📏</span><div><h3>Desperdicio de placas</h3><p>Margen de compra aplicado al cómputo de revestimiento.</p></div></div>
     <div class="grid">
       <div class="field"><label>Desperdicio de placas (%)</label><input id="plateWaste" type="number" min="0" max="100" value="10"></div>
     </div>

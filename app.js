@@ -124,7 +124,7 @@
   function savePrefs(){ try{ localStorage.setItem(PREFS, JSON.stringify(prefs)); clearStorageFailure('preferences'); }catch(e){ showStorageFailure('preferences', 'No se pudieron guardar las preferencias.', e); } }
 
   const defaults = () => ({
-    spacing:40, face:38, depth:89, topLayers:2, headerLayers:2, sillLayers:1, blocking:'no', blockingSpacing:120,
+    spacing:40, face:38, depth:89, externalDepth:89, internalDepth:64, topLayers:2, headerLayers:2, sillLayers:1, blocking:'no', blockingSpacing:120,
     kerf:3, waste:10, stockLengths:'240, 300, 360, 400, 480, 600',
     cornerLType:'threeStuds', cornerTType:'blocking', bottomPlateInterrupted:'si',
     plateWaste:10
@@ -155,7 +155,10 @@
     if(!Array.isArray(p.walls) || !p.walls.length) p.walls = [makeWall('Pared 1')];
     if(!p.plates || !Array.isArray(p.plates) || !p.plates.length) p.plates = makeDefaultPlatesCatalog();
     p.walls.forEach(w => normalizeWall(w));
+    const storedSettings = p.settings || {};
     p.settings = { ...defaults(), ...(p.settings||{}) };
+    if(storedSettings.externalDepth === undefined && Number(storedSettings.depth) > 0) p.settings.externalDepth = Number(storedSettings.depth);
+    if(storedSettings.internalDepth === undefined) p.settings.internalDepth = 64;
     p.client = { ...emptyClient(), ...(p.client||{}) };
     if(!p.name) p.name = p.client.name || 'Proyecto';
     return p;
@@ -195,14 +198,14 @@
     if(p.client !== undefined && !isRecord(p.client)) throw new Error('Los datos del cliente no son válidos.');
     if(p.plates !== undefined && !Array.isArray(p.plates)) throw new Error('El catálogo de placas no es válido.');
 
-    const numericSettings = ['spacing','face','depth','topLayers','headerLayers','sillLayers','blockingSpacing','kerf','waste','plateWaste'];
+    const numericSettings = ['spacing','face','depth','externalDepth','internalDepth','topLayers','headerLayers','sillLayers','blockingSpacing','kerf','waste','plateWaste'];
     for(const key of numericSettings){
       if(p.settings && p.settings[key] !== undefined && (typeof p.settings[key] !== 'number' || !Number.isFinite(p.settings[key]))) {
         throw new Error(`El valor de configuración "${key}" no es válido.`);
       }
     }
     if(p.settings){
-      for(const [key, min, max] of [['spacing',20,1000],['face',1,500],['depth',1,1000],['blockingSpacing',1,1000],['kerf',0,100],['waste',0,100],['plateWaste',0,100]]){
+      for(const [key, min, max] of [['spacing',20,1000],['face',1,500],['depth',1,1000],['externalDepth',20,1000],['internalDepth',20,1000],['blockingSpacing',1,1000],['kerf',0,100],['waste',0,100],['plateWaste',0,100]]){
         const value = p.settings[key];
         if(value !== undefined && (value < min || value > max)) throw new Error(`El valor de configuración "${key}" está fuera de rango.`);
       }
@@ -228,7 +231,7 @@
       if(wall.openings !== undefined && !Array.isArray(wall.openings)) throw new Error(`Las aberturas de la pared ${wi+1} no son válidas.`);
       (wall.openings || []).forEach((opening, oi) => {
         if(!isRecord(opening) || !['door','window'].includes(opening.type)) throw new Error(`La abertura ${oi+1} de la pared ${wi+1} no es válida.`);
-        for(const key of ['x','width','height','sill','jackStuds','headerDepthIn']){
+        for(const key of ['x','width','height','sill','jackStuds','headerDepthIn','headerLayers']){
           if(opening[key] !== undefined && (typeof opening[key] !== 'number' || !Number.isFinite(opening[key]))) {
             throw new Error(`El valor "${key}" de la abertura ${oi+1} no es válido.`);
           }
@@ -241,6 +244,9 @@
         }
         if(opening.headerDepthIn !== undefined && (opening.headerDepthIn <= 0 || opening.headerDepthIn > 40)) {
           throw new Error(`La altura de canto del dintel de la abertura ${oi+1} debe estar entre 0,1 y 40 pulgadas.`);
+        }
+        if(opening.headerLayers !== undefined && ![1,2,3].includes(opening.headerLayers)) {
+          throw new Error(`El dintel de la abertura ${oi+1} debe tener 1, 2 o 3 capas.`);
         }
       });
     });
@@ -369,11 +375,20 @@
   function applySettingsToDOM(cfg){ Object.entries(cfg).forEach(([k,v]) => { const el = $(k); if(!el) return; if(el.type === 'checkbox') el.checked = !!v; else el.value = v; }); }
 
   function readSettings(){ return {
-    spacing:+$('spacing').value, face:+$('face').value, depth:+$('depth').value, topLayers:+$('topLayers').value, headerLayers:+$('headerLayers').value, sillLayers:+$('sillLayers').value,
+    spacing:+$('spacing').value, face:+$('face').value, depth:+$('externalDepth').value,
+    externalDepth:+$('externalDepth').value, internalDepth:+$('internalDepth').value,
+    topLayers:+$('topLayers').value, headerLayers:+$('headerLayers').value, sillLayers:+$('sillLayers').value,
     blocking:$('blocking').value, blockingSpacing:+$('blockingSpacing').value, kerf:+$('kerf').value, waste:+$('waste').value, stockLengths:$('stockLengths').value,
     cornerLType:$('cornerLType').value, cornerTType:$('cornerTType').value, bottomPlateInterrupted:$('bottomPlateInterrupted').value,
     plateWaste:+$('plateWaste').value
   }; }
+  function configuredWallDepth(w, cfg=readSettings()){
+    if(Number(w?.depth) > 0) return Number(w.depth);
+    return w?.wallType === 'internal' ? Number(cfg.internalDepth)||64 : Number(cfg.externalDepth)||Number(cfg.depth)||89;
+  }
+  function gHeaderLabel(layers){
+    return ({ 1:'simple', 2:'doble', 3:'triple' })[Number(layers)] || 'doble';
+  }
   function readClient(){ return { name:$('clientName').value.trim(), doc:$('clientDoc').value.trim(), phone:$('clientPhone').value.trim(), email:$('clientEmail').value.trim(), address:$('clientAddress').value.trim(), city:$('clientCity').value.trim(), quoteNumber:$('clientQuoteNumber').value.trim(), notes:$('clientNotes').value.trim() }; }
 
   function pushUndoSnapshot(reason, force){
@@ -636,7 +651,7 @@
     if(!(gRaw.spacing >= 20 && gRaw.face > 0 && gRaw.depth > 0 && gRaw.blockingSpacing > 0)){
       return '<div class="alert">Revisá separación y dimensiones de sección en Configuración.</div>';
     }
-    const gCalc = { ...gRaw, depth:w.depth??gRaw.depth, waste: gRaw.waste/100 };
+    const gCalc = { ...gRaw, depth:configuredWallDepth(w, gRaw), waste: gRaw.waste/100 };
     const errs = WFEngine.validateWall(w, gCalc);
     if(errs.length){
       return `<div class="alert">${errs.map(e => esc(e)).join('<br>')}</div>`;
@@ -666,7 +681,7 @@
       const nOpen = (w.openings || []).length;
       const gableTxt = WFEngine.hasGable(w) ? ` · gable ${w.gableLeft}→${w.gableRight}` : '';
       const typeTxt = w.wallType === 'internal' ? ' · interna' : ' · perimetral';
-      const sectionDepth = Number(w.depth) > 0 ? Number(w.depth) : (Number($('depth')?.value)||89);
+      const sectionDepth = configuredWallDepth(w);
       const meta = `${w.width}×${w.height} cm · sección ${$('face')?.value||38}×${sectionDepth} mm${typeTxt}${gableTxt} · ${nOpen} abertura${nOpen === 1?'':'s'} · X${w.x??0} Y${w.y??0} · ${w.angle??0}°`;
       const isOpen = !!wallOpenState[w.id];
       const faceAHint = (w.wallType === 'perimeter') ? 'exterior' : 'interior';
@@ -680,8 +695,24 @@
             <span class="wall-summary-actions"><button class="small" data-duplicate-wall="${w.id}" onclick="event.preventDefault();event.stopPropagation()">Duplicar</button><button class="danger small" data-remove-wall="${w.id}" onclick="event.preventDefault();event.stopPropagation()">Eliminar</button></span>
           </summary>
           <div class="wall-card-body">
-            <div class="between" style="margin-bottom:10px"><div class="wall-title" style="flex:1"><span>Nombre</span><input aria-label="Nombre de pared" data-wall="${w.id}" data-field="name" value="${esc(w.name)}"></div></div>
-            <div class="grid" style="margin-top:8px">
+            <div class="wall-form-section wall-primary-fields">
+              <div class="wall-form-heading"><span class="step-number">1</span><div><h3>Identificación y tipo</h3><p>El tipo define la profundidad predeterminada de la estructura.</p></div></div>
+              <div class="grid">
+                <div class="field"><label>Nombre de pared</label><input aria-label="Nombre de pared" data-wall="${w.id}" data-field="name" value="${esc(w.name)}"></div>
+                <div class="field"><label>Tipo de pared</label><select data-wall="${w.id}" data-field="wallType"><option value="perimeter" ${w.wallType === 'perimeter'?'selected':''}>Externa / perimetral</option><option value="internal" ${w.wallType === 'internal'?'selected':''}>Tabique interno</option></select><small>Profundidad predeterminada: ${sectionDepth} mm</small></div>
+              </div>
+            </div>
+            <div class="wall-form-section">
+              <div class="wall-form-heading"><span class="step-number">2</span><div><h3>Dimensiones</h3><p>Medidas en centímetros.</p></div></div>
+              <div class="grid">
+                <div class="field"><label>Largo de pared (cm)</label><input type="number" min="1" data-wall="${w.id}" data-field="width" value="${w.width}"></div>
+                <div class="field"><label>Altura de pared (cm)</label><input type="number" min="1" data-wall="${w.id}" data-field="height" value="${w.height}"></div>
+              </div>
+              <details class="advanced-wall-settings"><summary>Profundidad personalizada (opcional)</summary><div class="field"><label>Profundidad distinta a la configurada (mm)</label><input type="number" min="20" max="1000" step="1" data-wall="${w.id}" data-field="depth" value="${w.depth??''}" placeholder="${sectionDepth}"><small>Dejá vacío para usar el perfil externo/interno de Configuración.</small></div></details>
+            </div>
+            <div class="wall-form-section">
+              <div class="wall-form-heading"><span class="step-number">3</span><div><h3>Ambientes y revestimientos</h3><p>Opcional: identificá los espacios a ambos lados y asigná placas.</p></div></div>
+              <div class="grid">
               <div class="field">
                 <label>Nombre cara A (${faceAHint})</label>
                 <input type="text" data-wall="${w.id}" data-field="nameA" value="${esc(w.nameA||'')}" placeholder="Ej: Living">
@@ -690,30 +721,20 @@
                 <label>Nombre cara B (${faceBHint})</label>
                 <input type="text" data-wall="${w.id}" data-field="nameB" value="${esc(w.nameB||'')}" placeholder="Ej: Dormitorio">
               </div>
-            </div>
-            <p class="help" style="margin:6px 0 0">Opcional. Si los completás, en la planta se muestran a cada lado de la pared para distinguir los ambientes que comparte.</p>
-            <div class="grid" style="margin-top:12px">
-              <div class="field"><label>Largo de pared (cm)</label><input type="number" min="1" data-wall="${w.id}" data-field="width" value="${w.width}"></div>
-              <div class="field"><label>Altura de pared (cm)</label><input type="number" min="1" data-wall="${w.id}" data-field="height" value="${w.height}"></div>
-              <div class="field"><label>Profundidad de sección (mm; vacío = general)</label><input type="number" min="20" max="1000" step="1" data-wall="${w.id}" data-field="depth" value="${w.depth??''}"></div>
-              <div class="field"><label>Tipo de pared</label>
-                <select data-wall="${w.id}" data-field="wallType">
-                  <option value="perimeter" ${w.wallType === 'perimeter'?'selected':''}>Perimetral (da al exterior)</option>
-                  <option value="internal" ${w.wallType === 'internal'?'selected':''}>Interna (tabique)</option>
-                </select>
               </div>
-            </div>
-            <div class="card" style="background:var(--surface2);border:1px solid var(--line);margin-top:10px;padding:12px">
-              <strong style="display:block;margin-bottom:6px">Revestimiento por cara</strong>
+              <p class="help">Los nombres de las caras aparecen en la planta y en los resultados.</p>
+              <div class="wall-subcard">
+              <strong>Revestimiento por cara</strong>
               <div class="grid">
                 <div class="field"><label>Cara A</label><select data-wall="${w.id}" data-face="A">${faceSelectorOptions(w,'A')}</select></div>
                 <div class="field"><label>Cara B</label><select data-wall="${w.id}" data-face="B">${faceSelectorOptions(w,'B')}</select></div>
               </div>
               <p class="help" style="margin:6px 0 0">En una pared perimetral, la cara A es la exterior y la cara B la interior por defecto. En una pared interna, ambas caras son interiores.</p>
+              </div>
             </div>
-            <label class="toggle-row" style="margin:10px 0"><input type="checkbox" data-wall="${w.id}" data-field="gableEnabled" ${w.gableEnabled?'checked':''}> Gable (triángulo de cierre sobre la solera superior)</label>
-            ${w.gableEnabled?`<div class="grid"><div class="field"><label>Altura extra izquierda (cm)</label><input type="number" min="0" step="0.5" data-wall="${w.id}" data-field="gableLeft" value="${w.gableLeft}"></div><div class="field"><label>Altura extra derecha (cm)</label><input type="number" min="0" step="0.5" data-wall="${w.id}" data-field="gableRight" value="${w.gableRight}"></div></div>`:''}
-            <div class="grid" style="margin-top:10px">
+            <div class="wall-form-section">
+              <div class="wall-form-heading"><span class="step-number">4</span><div><h3>Ubicación en planta</h3><p>Coordenadas y orientación para dibujar los encuentros.</p></div></div>
+              <div class="grid">
               <div class="field"><label>Coordenada inicial X (cm)</label><input type="number" step="1" data-wall="${w.id}" data-field="x" value="${w.x??0}"></div>
               <div class="field"><label>Coordenada inicial Y (cm)</label><input type="number" step="1" data-wall="${w.id}" data-field="y" value="${w.y??0}"></div>
               <div class="field">
@@ -730,9 +751,15 @@
                   <option value="270" ${(w.angle??0) === 270?'selected':''}>270° · Sur (−Y)</option>
                 </select>
               </div>
+              </div>
             </div>
-            <div class="between" style="margin-top:16px"><strong>Aberturas</strong><button data-add-opening="${w.id}">＋ Puerta / ventana</button></div>
+            <div class="wall-form-section wall-opening-section">
+              <div class="wall-form-heading"><span class="step-number">5</span><div><h3>Aberturas y gable</h3><p>Configurá cada vano por separado, incluido el dintel simple o doble.</p></div></div>
+              <label class="toggle-row gable-toggle"><input type="checkbox" data-wall="${w.id}" data-field="gableEnabled" ${w.gableEnabled?'checked':''}> Incluir gable sobre la solera superior</label>
+              ${w.gableEnabled?`<div class="grid"><div class="field"><label>Altura extra izquierda (cm)</label><input type="number" min="0" step="0.5" data-wall="${w.id}" data-field="gableLeft" value="${w.gableLeft}"></div><div class="field"><label>Altura extra derecha (cm)</label><input type="number" min="0" step="0.5" data-wall="${w.id}" data-field="gableRight" value="${w.gableRight}"></div></div>`:''}
+              <div class="opening-list-heading"><strong>Aberturas</strong><button class="primary btn-sm" data-add-opening="${w.id}">＋ Agregar abertura</button></div>
             <div id="openings-${w.id}"></div>
+            </div>
             <div class="wall-preview-actions">
               <button type="button" class="btn-view-wall" data-view-wall="${w.id}">📐 Ver pared</button>
             </div>
@@ -745,7 +772,7 @@
       const opRoot = el.querySelector('#openings-'+w.id);
       (w.openings || []).forEach((op, oi) => {
         const o = document.createElement('div'); o.className = 'opening';
-        o.innerHTML = `<div class="opening-head"><strong>${op.type === 'door'?'🚪 Puerta':'🪟 Ventana'} ${oi+1}</strong><button class="danger small" data-remove-opening="${w.id}" data-index="${oi}">Quitar</button></div><div class="grid"><div class="field"><label>Tipo</label><select data-opening="${w.id}" data-index="${oi}" data-field="type"><option value="door" ${op.type === 'door'?'selected':''}>Puerta</option><option value="window" ${op.type === 'window'?'selected':''}>Ventana</option></select></div><div class="field"><label>Posición desde izquierda X (cm)</label><input type="number" min="0" data-opening="${w.id}" data-index="${oi}" data-field="x" value="${op.x}"></div><div class="field"><label>Ancho (cm)</label><input type="number" min="1" data-opening="${w.id}" data-index="${oi}" data-field="width" value="${op.width}"></div><div class="field"><label>Alto (cm)</label><input type="number" min="1" data-opening="${w.id}" data-index="${oi}" data-field="height" value="${op.height}"></div><div class="field ${op.type === 'door'?'hidden':''}"><label>Altura de antepecho (cm)</label><input type="number" min="0" data-opening="${w.id}" data-index="${oi}" data-field="sill" value="${op.sill||0}"></div><div class="field"><label>Altura de canto del dintel (pulgadas; vacío = pared)</label><input type="number" min="0.1" max="40" step="0.25" placeholder="4, 8 o 10" data-opening="${w.id}" data-index="${oi}" data-field="headerDepthIn" value="${op.headerDepthIn??''}"></div><div class="field"><label>Jack studs por lado</label><select data-opening="${w.id}" data-index="${oi}" data-field="jackStuds"><option value="1" ${op.jackStuds === 1?'selected':''}>1</option><option value="2" ${op.jackStuds === 2?'selected':''}>2</option><option value="3" ${op.jackStuds === 3?'selected':''}>3</option></select></div></div>`;
+        o.innerHTML = `<div class="opening-head"><strong>${op.type === 'door'?'🚪 Puerta':'🪟 Ventana'} ${oi+1}</strong><button class="danger small" data-remove-opening="${w.id}" data-index="${oi}">Quitar</button></div><div class="grid"><div class="field"><label>Tipo</label><select data-opening="${w.id}" data-index="${oi}" data-field="type"><option value="door" ${op.type === 'door'?'selected':''}>Puerta</option><option value="window" ${op.type === 'window'?'selected':''}>Ventana</option></select></div><div class="field"><label>Posición desde izquierda X (cm)</label><input type="number" min="0" data-opening="${w.id}" data-index="${oi}" data-field="x" value="${op.x}"></div><div class="field"><label>Ancho (cm)</label><input type="number" min="1" data-opening="${w.id}" data-index="${oi}" data-field="width" value="${op.width}"></div><div class="field"><label>Alto (cm)</label><input type="number" min="1" data-opening="${w.id}" data-index="${oi}" data-field="height" value="${op.height}"></div><div class="field ${op.type === 'door'?'hidden':''}"><label>Altura de antepecho (cm)</label><input type="number" min="0" data-opening="${w.id}" data-index="${oi}" data-field="sill" value="${op.sill||0}"></div><div class="field"><label>Capas del dintel</label><select data-opening="${w.id}" data-index="${oi}" data-field="headerLayers"><option value="" ${op.headerLayers===undefined?'selected':''}>Configuración general (${gHeaderLabel(project.settings?.headerLayers)})</option><option value="1" ${op.headerLayers===1?'selected':''}>Simple</option><option value="2" ${op.headerLayers===2?'selected':''}>Doble</option><option value="3" ${op.headerLayers===3?'selected':''}>Triple</option></select><small>Elegí una capa distinta para cada abertura.</small></div><div class="field"><label>Altura de canto del dintel (pulgadas)</label><input type="number" min="0.1" max="40" step="0.25" placeholder="Hereda sección de pared" data-opening="${w.id}" data-index="${oi}" data-field="headerDepthIn" value="${op.headerDepthIn??''}"></div><div class="field"><label>Jack studs por lado</label><select data-opening="${w.id}" data-index="${oi}" data-field="jackStuds"><option value="1" ${op.jackStuds === 1?'selected':''}>1</option><option value="2" ${op.jackStuds === 2?'selected':''}>2</option><option value="3" ${op.jackStuds === 3?'selected':''}>3</option></select></div></div>`;
         opRoot.appendChild(o);
       });
     });
@@ -833,6 +860,15 @@
           pushUndoSnapshot('editar altura de dintel', true);
           if(value) o.headerDepthIn = inches;
           else delete o.headerDepthIn;
+        }else if(field === 'headerLayers'){
+          const value = t.value === '' ? undefined : Number(t.value);
+          if(value !== undefined && ![1,2,3].includes(value)){
+            alert('Elegí dintel simple, doble o triple.');
+            return;
+          }
+          pushUndoSnapshot('editar capas de dintel', true);
+          if(value === undefined) delete o.headerLayers;
+          else o.headerLayers = value;
         }else{
           pushUndoSnapshot('editar abertura', false);
           if(field === 'jackStuds') o.jackStuds = +t.value;
@@ -891,9 +927,9 @@
     if(t.dataset.removeOpening !== undefined){ pushUndoSnapshot('eliminar abertura', true); const w = project.walls.find(x => x.id === t.dataset.removeOpening); w.openings.splice(+t.dataset.index, 1); renderWalls(); renderPlan(); save(); }
   });
 
-  ['spacing','face','depth','topLayers','headerLayers','sillLayers','blocking','blockingSpacing','kerf','waste','stockLengths','cornerLType','cornerTType','bottomPlateInterrupted','plateWaste','clientName','clientDoc','clientPhone','clientEmail','clientAddress','clientCity','clientQuoteNumber','clientNotes'].forEach(id => {
+  ['spacing','face','externalDepth','internalDepth','topLayers','headerLayers','sillLayers','blocking','blockingSpacing','kerf','waste','stockLengths','cornerLType','cornerTType','bottomPlateInterrupted','plateWaste','clientName','clientDoc','clientPhone','clientEmail','clientAddress','clientCity','clientQuoteNumber','clientNotes'].forEach(id => {
     const el = $(id); if(!el) return;
-    el.addEventListener('change', () => { pushUndoSnapshot(`editar ${id}`, false); save(); if(id === 'face' || id === 'depth') renderPlan(); });
+    el.addEventListener('change', () => { pushUndoSnapshot(`editar ${id}`, false); save(); if(id === 'face' || id === 'externalDepth' || id === 'internalDepth'){ renderWalls(); renderPlan(); } else if(id === 'headerLayers'){ renderWalls(); } });
   });
 
   $('showDims').addEventListener('change', () => { prefs.showDims = $('showDims').checked; savePrefs(); renderPlan(); });
@@ -1002,7 +1038,6 @@
     const walls = project.walls || [];
     if(!walls.length){ root.innerHTML = '<div class="empty">No hay paredes.</div>'; return; }
 
-    const depthVal = safeNum($('depth')?.value, 89) || 89;
     const safeWalls = walls.map(w => ({
       ...w,
       x: safeNum(w.x, 0),
@@ -1010,7 +1045,7 @@
       width: Math.max(1, safeNum(w.width, 1)),
       height: Math.max(1, safeNum(w.height, 240)),
       angle: ((safeNum(w.angle, 0) % 360) + 360) % 360,
-      depth: Number(w.depth) > 0 ? Number(w.depth) : depthVal,
+      depth: configuredWallDepth(w),
       gableLeft: safeNum(w.gableLeft, 0),
       gableRight: safeNum(w.gableRight, 0),
       openings: Array.isArray(w.openings) ? w.openings : []

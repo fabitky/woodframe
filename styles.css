@@ -103,6 +103,42 @@ details summary{cursor:pointer;font-weight:700;padding:7px 0}
 .result-card>details[open]>summary::before{transform:rotate(90deg)}
 .result-card>details[open]>summary{border-bottom:1px solid var(--line)}
 .result-card-body{padding:16px}
+.panel-intro{padding:22px 4px 10px}
+.panel-intro h2{font-size:clamp(23px,3vw,30px);letter-spacing:-.4px;margin:4px 0}
+.panel-intro .muted{margin:0;max-width:680px;line-height:1.55}
+.eyebrow{display:inline-block;color:var(--accent);font-size:10px;font-weight:850;letter-spacing:1.2px}
+.section-heading{display:flex;align-items:flex-start;gap:12px;margin-bottom:20px}
+.section-heading h3,.wall-form-heading h3{margin:0 0 3px;font-size:17px}
+.section-heading p,.wall-form-heading p{margin:0;color:var(--muted);font-size:12px}
+.section-icon{width:38px;height:38px;display:grid;place-items:center;flex:0 0 38px;border-radius:12px;background:var(--surface2);font-size:19px}
+.settings-subsection{padding:15px 0;border-top:1px solid var(--line)}
+.settings-subsection h4{margin:0 0 11px;font-size:13px;color:var(--text)}
+.settings-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:13px}
+.settings-grid .field small,.wall-form-section .field small{display:block;color:var(--muted);font-size:11px;line-height:1.4;margin-top:5px}
+.wall-card>details>summary{padding:16px 18px}
+.wall-card-body{padding:clamp(14px,2.4vw,24px)}
+.wall-form-section{padding:16px 0;border-bottom:1px solid var(--line)}
+.wall-form-section:first-child{padding-top:0}
+.wall-form-section:last-of-type{border-bottom:0}
+.wall-form-heading{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+.step-number{width:28px;height:28px;display:grid;place-items:center;border-radius:9px;background:var(--surface2);color:var(--accent);font-weight:800;font-size:12px;flex:0 0 28px}
+.wall-primary-fields{background:linear-gradient(120deg,color-mix(in srgb,var(--accent) 7%,var(--surface)),var(--surface));border:1px solid var(--line);border-radius:14px;padding:14px}
+.wall-subcard{padding:13px;margin-top:12px;border:1px solid var(--line);border-radius:13px;background:var(--surface2)}
+.advanced-wall-settings{margin-top:11px;padding:10px 12px;border:1px dashed var(--line);border-radius:10px}
+.advanced-wall-settings summary{font-size:12px;color:var(--muted);padding:0 0 8px}
+.advanced-wall-settings[open] summary{margin-bottom:8px;border-bottom:1px solid var(--line)}
+.opening-list-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:16px 0 8px}
+.opening{padding:14px;border-color:color-mix(in srgb,var(--accent) 22%,var(--line));background:var(--surface)}
+.opening-head strong{font-size:14px}
+.gable-toggle{padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface2)}
+@media(max-width:560px){
+  .panel-intro{padding-top:14px}
+  .section-heading{margin-bottom:15px}
+  .wall-card>details>summary{align-items:flex-start;flex-wrap:wrap}
+  .wall-card>details>summary .wall-summary-meta{white-space:normal;flex-basis:100%;order:3;margin-left:24px}
+  .wall-card>details>summary .wall-summary-actions{margin-left:auto}
+  .opening-list-heading{align-items:flex-start;flex-direction:column}
+}
 @media(max-width:560px){.head{flex-wrap:wrap}.brand{font-size:17px}.head-actions button{padding:8px 10px;font-size:12px}.card{padding:13px}.wall-card-body{padding:13px}main{padding-left:10px;padding-right:10px}.wall-title input{max-width:180px}.tabs-fixed button{padding:8px 10px;font-size:13px}.project-btn{max-width:160px}.project-btn .project-name{max-width:110px}}
 @media print{header,.tabs,.no-print,.actions button,.fab-add-wall,.undo-btn,.project-switcher{display:none!important}body{background:white;color:#111}.panel{display:none!important}#results.panel{display:block!important}.card{box-shadow:none;break-inside:avoid;border:1px solid #ccc}.schematic svg{max-height:500px}}
 

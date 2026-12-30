@@ -64,13 +64,29 @@ test('uses the opening-specific header depth in inches', () => {
   assert.ok(WFEngine.validateWall(wall, settings).some(message => message.includes('no queda altura')));
 });
 
+test('allows different simple and double headers on openings in one wall', () => {
+  const wall = {
+    id: 'w1', name: 'Pared', width: 500, height: 240, wallType: 'perimeter',
+    openings: [
+      { type: 'window', x: 70, width: 80, height: 80, sill: 80, jackStuds: 1, headerLayers: 1 },
+      { type: 'window', x: 300, width: 80, height: 80, sill: 80, jackStuds: 1, headerLayers: 2 }
+    ]
+  };
+  const settings = { spacing: 40, face: 38, depth: 89, externalDepth: 89, internalDepth: 64, topLayers: 2, headerLayers: 2, sillLayers: 1, blocking: 'no', blockingSpacing: 120, kerf: 3, waste: 10, stockLengths: '240,300,360,400,480,600', cornerLType: 'threeStuds', cornerTType: 'blocking', bottomPlateInterrupted: 'si', plateWaste: 10 };
+  const result = WFEngine.calc([wall], settings, []);
+  const headers = result.walls[0].geometry.filter(piece => piece.type === 'Dintel');
+
+  assert.equal(headers.filter(piece => piece.layerIndex === 1).length, 2);
+  assert.equal(headers.filter(piece => piece.layerIndex === 2).length, 1);
+});
+
 test('uses each wall section depth in geometry and cutting plans', () => {
   const walls = [
     { id: 'w1', name: 'Tabique', width: 300, height: 240, depth: 64, x: 0, y: 0, angle: 0, openings: [], wallType: 'internal', faces: { A: { kind: 'none' }, B: { kind: 'none' } } },
     { id: 'w2', name: 'Exterior', width: 300, height: 240, depth: 89, x: 0, y: 0, angle: 0, openings: [], wallType: 'perimeter', faces: { A: { kind: 'none' }, B: { kind: 'none' } } }
   ];
   const settings = {
-    spacing: 40, face: 38, depth: 89, topLayers: 2, headerLayers: 2, sillLayers: 1,
+    spacing: 40, face: 38, depth: 89, externalDepth: 89, internalDepth: 64, topLayers: 2, headerLayers: 2, sillLayers: 1,
     blocking: 'no', blockingSpacing: 120, kerf: 3, waste: 10,
     stockLengths: '240,300,360,400,480,600', cornerLType: 'threeStuds',
     cornerTType: 'blocking', bottomPlateInterrupted: 'si', plateWaste: 10
@@ -82,6 +98,23 @@ test('uses each wall section depth in geometry and cutting plans', () => {
   assert.equal(result.walls[1].depth, 89);
   assert.ok(sections.has('38×64 mm'));
   assert.ok(sections.has('38×89 mm'));
+});
+
+test('selects external and internal section depths from wall type', () => {
+  const walls = [
+    { id: 'w1', name: 'Tabique', width: 300, height: 240, x: 0, y: 0, angle: 0, wallType: 'internal', openings: [], faces: { A: { kind: 'none' }, B: { kind: 'none' } } },
+    { id: 'w2', name: 'Exterior', width: 300, height: 240, x: 0, y: 0, angle: 0, wallType: 'perimeter', openings: [], faces: { A: { kind: 'none' }, B: { kind: 'none' } } }
+  ];
+  const settings = {
+    spacing: 40, face: 38, depth: 89, externalDepth: 89, internalDepth: 64, topLayers: 2, headerLayers: 2, sillLayers: 1,
+    blocking: 'no', blockingSpacing: 120, kerf: 3, waste: 10,
+    stockLengths: '240,300,360,400,480,600', cornerLType: 'threeStuds',
+    cornerTType: 'blocking', bottomPlateInterrupted: 'si', plateWaste: 10
+  };
+  const result = WFEngine.calc(walls, settings, []);
+
+  assert.equal(result.walls[0].depth, 64);
+  assert.equal(result.walls[1].depth, 89);
 });
 
 test('service worker precache contains only files present in the repository', () => {
