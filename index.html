@@ -107,6 +107,15 @@
       </div>
     </div>
     <div class="settings-subsection">
+      <h4>Frontones y aleros</h4>
+      <p class="muted">Valores predeterminados para nuevos frontones; cada pared puede usar una pendiente y aleros propios.</p>
+      <div class="grid settings-grid">
+        <div class="field"><label>Pendiente predeterminada (subida:12)</label><input id="gablePitch" type="number" min="0.1" max="24" step="0.1" value="6"><small>Seis por doce equivale a 6 cm de subida por cada 12 cm horizontales.</small></div>
+        <div class="field"><label>Separación de montantes del frontón (cm)</label><input id="gableStudSpacing" type="number" min="20" max="1000" step="1" value="40"><small>Independiente de la separación de montantes del muro.</small></div>
+        <div class="field"><label>Capas de cabio inclinado</label><select id="gableRafterLayers"><option value="1" selected>Simple</option><option value="2">Doble</option><option value="3">Triple</option></select></div>
+      </div>
+    </div>
+    <div class="settings-subsection">
       <h4>Cadenetas y compra de madera</h4>
       <div class="grid settings-grid">
         <div class="field"><label>Incluir cadenetas</label><select id="blocking"><option value="no">No</option><option value="si">Sí</option></select></div>
@@ -139,7 +148,7 @@
       <div class="field"><label>Alto placa (cm)</label><input id="newPlateH" type="number" min="1" value="244"></div>
     </div>
     <button class="primary btn-sm" id="addPlateBtn" style="margin-top:8px">+ Agregar al catálogo</button>
-    <p class="footnote">Cálculo de placas: despiece rectangular con aberturas, gables, rotación de piezas y reutilización de espacios libres. Los gables se estiman por envolvente rectangular conservadora.</p>
+    <p class="footnote">Cálculo de placas: despiece con aberturas y frontones según su perfil, rotación de piezas y reutilización de espacios libres. Las secciones triangulares se empaquetan mediante bandas rectangulares conservadoras; los recortes irregulares no se reutilizan.</p>
   </div>
   <div class="card">
     <div class="section-heading"><span class="section-icon">📏</span><div><h3>Desperdicio de placas</h3><p>Margen de compra aplicado al cómputo de revestimiento.</p></div></div>

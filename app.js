@@ -125,6 +125,7 @@
 
   const defaults = () => ({
     spacing:40, face:38, depth:89, externalDepth:89, internalDepth:64, topLayers:2, headerLayers:2, sillLayers:1, blocking:'no', blockingSpacing:120,
+    gablePitch:6, gableStudSpacing:40, gableRafterLayers:1,
     kerf:3, waste:10, stockLengths:'240, 300, 360, 400, 480, 600',
     cornerLType:'threeStuds', cornerTType:'blocking', bottomPlateInterrupted:'si',
     plateWaste:10
@@ -139,7 +140,7 @@
   }
 
   function makeWall(name='Pared nueva'){
-    const w = { id:'w'+uid++, name, nameA:'', nameB:'', width:300, height:240, gableEnabled:false, gableLeft:0, gableRight:0, x:0, y:0, angle:0, openings:[],
+    const w = { id:'w'+uid++, name, nameA:'', nameB:'', width:300, height:240, gableEnabled:false, gableProfile:'gable', gableMeasureMode:'height', gableRise:60, gablePeakPosition:50, gableLeft:0, gableRight:0, gableOverhangLeft:0, gableOverhangRight:0, x:0, y:0, angle:0, openings:[],
       wallType:'perimeter', faces:{ A:{kind:'default'}, B:{kind:'default'} } };
     wallOpenState[w.id] = true;
     return w;
@@ -159,6 +160,7 @@
     p.settings = { ...defaults(), ...(p.settings||{}) };
     if(storedSettings.externalDepth === undefined && Number(storedSettings.depth) > 0) p.settings.externalDepth = Number(storedSettings.depth);
     if(storedSettings.internalDepth === undefined) p.settings.internalDepth = 64;
+    if(storedSettings.gableStudSpacing === undefined) p.settings.gableStudSpacing = Number(storedSettings.spacing)||p.settings.spacing;
     p.client = { ...emptyClient(), ...(p.client||{}) };
     if(!p.name) p.name = p.client.name || 'Proyecto';
     return p;
@@ -169,6 +171,12 @@
     if(w.gableEnabled === undefined) w.gableEnabled = false;
     if(w.gableLeft === undefined) w.gableLeft = 0;
     if(w.gableRight === undefined) w.gableRight = 0;
+    if(w.gableProfile === undefined) w.gableProfile = 'custom';
+    if(w.gableMeasureMode === undefined) w.gableMeasureMode = 'height';
+    if(w.gableRise === undefined) w.gableRise = 60;
+    if(w.gablePeakPosition === undefined) w.gablePeakPosition = 50;
+    if(w.gableOverhangLeft === undefined) w.gableOverhangLeft = 0;
+    if(w.gableOverhangRight === undefined) w.gableOverhangRight = 0;
     if(w.height === undefined) w.height = 240;
     if(w.nameA === undefined) w.nameA = '';
     if(w.nameB === undefined) w.nameB = '';
@@ -198,22 +206,22 @@
     if(p.client !== undefined && !isRecord(p.client)) throw new Error('Los datos del cliente no son válidos.');
     if(p.plates !== undefined && !Array.isArray(p.plates)) throw new Error('El catálogo de placas no es válido.');
 
-    const numericSettings = ['spacing','face','depth','externalDepth','internalDepth','topLayers','headerLayers','sillLayers','blockingSpacing','kerf','waste','plateWaste'];
+    const numericSettings = ['spacing','face','depth','externalDepth','internalDepth','topLayers','headerLayers','sillLayers','blockingSpacing','kerf','waste','plateWaste','gablePitch','gableStudSpacing','gableRafterLayers'];
     for(const key of numericSettings){
       if(p.settings && p.settings[key] !== undefined && (typeof p.settings[key] !== 'number' || !Number.isFinite(p.settings[key]))) {
         throw new Error(`El valor de configuración "${key}" no es válido.`);
       }
     }
     if(p.settings){
-      for(const [key, min, max] of [['spacing',20,1000],['face',1,500],['depth',1,1000],['externalDepth',20,1000],['internalDepth',20,1000],['blockingSpacing',1,1000],['kerf',0,100],['waste',0,100],['plateWaste',0,100]]){
+      for(const [key, min, max] of [['spacing',20,1000],['face',1,500],['depth',1,1000],['externalDepth',20,1000],['internalDepth',20,1000],['blockingSpacing',1,1000],['kerf',0,100],['waste',0,100],['plateWaste',0,100],['gablePitch',0.1,24],['gableStudSpacing',20,1000]]){
         const value = p.settings[key];
         if(value !== undefined && (value < min || value > max)) throw new Error(`El valor de configuración "${key}" está fuera de rango.`);
       }
-      for(const [key, allowed] of [['topLayers',[1,2]],['headerLayers',[1,2,3]],['sillLayers',[1,2]]]){
+      for(const [key, allowed] of [['topLayers',[1,2]],['headerLayers',[1,2,3]],['sillLayers',[1,2]],['gableRafterLayers',[1,2,3]]]){
         if(p.settings[key] !== undefined && !allowed.includes(p.settings[key])) throw new Error(`El valor de configuración "${key}" no es compatible.`);
       }
     }
-    const numericWallFields = ['width','height','x','y','angle','gableLeft','gableRight','depth'];
+    const numericWallFields = ['width','height','x','y','angle','gableLeft','gableRight','gableRise','gablePeakPosition','gablePitch','gableOverhangLeft','gableOverhangRight','depth'];
     p.walls.forEach((wall, wi) => {
       if(!isRecord(wall)) throw new Error(`La pared ${wi+1} no es válida.`);
       if(wall.id !== undefined && typeof wall.id !== 'string') throw new Error(`El identificador de la pared ${wi+1} no es válido.`);
@@ -227,6 +235,11 @@
         if(wall[key] !== undefined && (wall[key] <= 0 || wall[key] > 10000)) throw new Error(`La dimensión "${key}" de la pared ${wi+1} está fuera de rango.`);
       }
       if(wall.depth !== undefined && (wall.depth < 20 || wall.depth > 1000)) throw new Error(`La profundidad de sección de la pared ${wi+1} debe estar entre 20 y 1000 mm.`);
+      if(wall.gableProfile !== undefined && !['custom','gable','asymmetric','mono'].includes(wall.gableProfile)) throw new Error(`El perfil de frontón de la pared ${wi+1} no es válido.`);
+      if(wall.gableMeasureMode !== undefined && !['height','pitch'].includes(wall.gableMeasureMode)) throw new Error(`El modo de medida del frontón de la pared ${wi+1} no es válido.`);
+      for(const [key,min,max] of [['gableRise',0,1000],['gablePeakPosition',5,95],['gablePitch',0.1,24],['gableOverhangLeft',0,200],['gableOverhangRight',0,200]]){
+        if(wall[key] !== undefined && (wall[key] < min || wall[key] > max)) throw new Error(`El valor "${key}" de la pared ${wi+1} está fuera de rango.`);
+      }
       if(wall.angle !== undefined && (wall.angle < 0 || wall.angle > 360)) throw new Error(`El ángulo de la pared ${wi+1} está fuera de rango.`);
       if(wall.openings !== undefined && !Array.isArray(wall.openings)) throw new Error(`Las aberturas de la pared ${wi+1} no son válidas.`);
       (wall.openings || []).forEach((opening, oi) => {
@@ -339,7 +352,7 @@
     const plates = makeDefaultPlatesCatalog();
     return { name:p.name||'Proyecto', walls:(p.walls||[]).map((w,i) => {
       const H = +w.alto||240;
-      return { id:'w'+(i+1), name:w.name||'Pared '+(i+1), nameA:'', nameB:'', width:+w.ancho||300, height:H, gableEnabled:false, gableLeft:0, gableRight:0, x:0, y:0, angle:0, wallType:'perimeter', faces:{ A:{kind:'default'}, B:{kind:'default'} }, openings:(w.openings||[]).map(o => ({ type:o.tipo==='puerta'?'door':'window', x:+o.x||0, width:+o.width||0, height:+o.height||0, sill:o.tipo==='puerta'?0:(+o.sill||0), jackStuds:1 })) };
+      return { id:'w'+(i+1), name:w.name||'Pared '+(i+1), nameA:'', nameB:'', width:+w.ancho||300, height:H, gableEnabled:false, gableProfile:'gable', gableMeasureMode:'height', gableRise:60, gablePeakPosition:50, gableLeft:0, gableRight:0, gableOverhangLeft:0, gableOverhangRight:0, x:0, y:0, angle:0, wallType:'perimeter', faces:{ A:{kind:'default'}, B:{kind:'default'} }, openings:(w.openings||[]).map(o => ({ type:o.tipo==='puerta'?'door':'window', x:+o.x||0, width:+o.width||0, height:+o.height||0, sill:o.tipo==='puerta'?0:(+o.sill||0), jackStuds:1 })) };
     }), settings:{ ...defaults(), spacing:+c.spacing||40, face:+c.escW||38, depth:+c.escD||89, topLayers:c.topPlate==='doble'?2:1, headerLayers:2, sillLayers:c.sillType==='doble'?2:1, blocking:c.cadenetaActive==='si'?'si':'no', blockingSpacing:+c.cadenetaSpacing||120, waste:(+c.waste||0)*100, stockLengths:c.commercial||defaults().stockLengths }, client:emptyClient(), plates };
   }
 
@@ -378,6 +391,7 @@
     spacing:+$('spacing').value, face:+$('face').value, depth:+$('externalDepth').value,
     externalDepth:+$('externalDepth').value, internalDepth:+$('internalDepth').value,
     topLayers:+$('topLayers').value, headerLayers:+$('headerLayers').value, sillLayers:+$('sillLayers').value,
+    gablePitch:+$('gablePitch').value, gableStudSpacing:+$('gableStudSpacing').value, gableRafterLayers:+$('gableRafterLayers').value,
     blocking:$('blocking').value, blockingSpacing:+$('blockingSpacing').value, kerf:+$('kerf').value, waste:+$('waste').value, stockLengths:$('stockLengths').value,
     cornerLType:$('cornerLType').value, cornerTType:$('cornerTType').value, bottomPlateInterrupted:$('bottomPlateInterrupted').value,
     plateWaste:+$('plateWaste').value
@@ -646,6 +660,16 @@
     return opts.join('');
   }
 
+  function gableLabel(w,g=project.settings||{}){
+    if(!WFEngine.hasGable(w))return '';
+    const points=w.gablePoints||WFEngine.gableProfilePoints(w,g);
+    const rise=points.reduce((max,point)=>Math.max(max,point.y),0);
+    const profile=w.gableProfile||'custom';
+    const shape=profile==='gable'?'simétrico':profile==='asymmetric'?'asimétrico':profile==='mono'?'una pendiente':'personalizado';
+    const overhangs=(Number(w.gableOverhangLeft)||0)+(Number(w.gableOverhangRight)||0);
+    return `frontón ${shape} +${rise.toFixed(0)} cm${overhangs?` · aleros ${Number(w.gableOverhangLeft)||0}/${Number(w.gableOverhangRight)||0} cm`:''}`;
+  }
+
   function renderWallPreviewHTML(w){
     const gRaw = readSettings();
     if(!(gRaw.spacing >= 20 && gRaw.face > 0 && gRaw.depth > 0 && gRaw.blockingSpacing > 0)){
@@ -658,7 +682,7 @@
     }
     const wallCalc = WFEngine.calcWall(w, gCalc);
     wallCalc.id = w.id;
-    const gTxt = wallCalc.hasGable ? ` + gable ${wallCalc.gableLeft}→${wallCalc.gableRight}` : '';
+    const gTxt = wallCalc.hasGable ? ` · ${gableLabel(wallCalc,gCalc)}` : '';
     const tTxt = wallCalc.wallType === 'internal' ? ' · interna' : ' · perimetral';
     const svg = drawWall(wallCalc, gCalc, null, null, prefs.showWallDims !== false);
     const legend = `<div class="legend"><span style="--c:#1f4e79">Soleras</span><span style="--c:#e07a2c">Montantes comunes</span><span style="--c:#c0392b">Montantes laterales (king)</span><span style="--c:#7b4d9e">Jambas de dintel (jack)</span><span style="--c:#5c3b7a">Jambas de alféizar</span><span style="--c:#2d8b57">Dinteles</span><span style="--c:#1c8c8c">Alféizares</span><span style="--c:#b8458c">Montantes cortos</span><span style="--c:#d4a017">Cadenetas</span><span style="--c:#b8930a">Bloqueo de empalme</span><span style="--c:#0f766e">Gable rafter</span><span style="--c:#14b8a6">Gable montantes</span></div>`;
@@ -672,6 +696,22 @@
     `;
   }
 
+  function gableFieldsMarkup(w){
+    const profile=w.gableProfile||'custom', mode=w.gableMeasureMode||'height';
+    const points=WFEngine.gableProfilePoints(w,project.settings||{});
+    const rise=points.reduce((max,point)=>Math.max(max,point.y),0);
+    const profileOptions=`<option value="gable" ${profile==='gable'?'selected':''}>Frontón simétrico</option><option value="asymmetric" ${profile==='asymmetric'?'selected':''}>Frontón con cumbrera desplazada</option><option value="mono" ${profile==='mono'?'selected':''}>Una pendiente</option><option value="custom" ${profile==='custom'?'selected':''}>Perfil personalizado (compatibilidad)</option>`;
+    return `<div class="grid gable-settings-grid"><div class="field"><label>Forma del frontón</label><select data-wall="${w.id}" data-field="gableProfile">${profileOptions}</select></div>
+      ${profile==='custom'
+        ? `<div class="field"><label>Altura en extremo izquierdo (cm)</label><input type="number" min="0" max="1000" step="0.5" data-wall="${w.id}" data-field="gableLeft" value="${w.gableLeft||0}"></div><div class="field"><label>Altura en extremo derecho (cm)</label><input type="number" min="0" max="1000" step="0.5" data-wall="${w.id}" data-field="gableRight" value="${w.gableRight||0}"></div>`
+        : `<div class="field"><label>Definir por</label><select data-wall="${w.id}" data-field="gableMeasureMode"><option value="height" ${mode==='height'?'selected':''}>Altura de cumbrera</option><option value="pitch" ${mode==='pitch'?'selected':''}>Pendiente (subida:12)</option></select></div>
+          ${profile==='asymmetric'?`<div class="field"><label>Posición de cumbrera (% del largo)</label><input type="number" min="5" max="95" step="1" data-wall="${w.id}" data-field="gablePeakPosition" value="${w.gablePeakPosition??50}"></div>`:''}
+          ${mode==='pitch'?`<div class="field"><label>Pendiente (cm de subida por 12 cm)</label><input type="number" min="0.1" max="24" step="0.1" data-wall="${w.id}" data-field="gablePitch" value="${w.gablePitch??''}" placeholder="${project.settings?.gablePitch||6}"><small>Vacío usa la pendiente predeterminada de Configuración.${profile==='asymmetric'?' Se aplica al tramo más corto.':''}</small></div>`:`<div class="field"><label>Altura de cumbrera (cm)</label><input type="number" min="1" max="1000" step="0.5" data-wall="${w.id}" data-field="gableRise" value="${w.gableRise??60}"></div>`}
+          <div class="field"><label>Altura calculada del frontón</label><output class="gable-derived-value">${rise.toFixed(1)} cm</output></div>`}
+      <div class="field"><label>Alero izquierdo (cm)</label><input type="number" min="0" max="200" step="1" data-wall="${w.id}" data-field="gableOverhangLeft" value="${w.gableOverhangLeft||0}"></div><div class="field"><label>Alero derecho (cm)</label><input type="number" min="0" max="200" step="1" data-wall="${w.id}" data-field="gableOverhangRight" value="${w.gableOverhangRight||0}"></div></div>
+      <p class="help">Los aleros prolongan las piezas inclinadas; no aumentan el área del muro que se reviste.</p>`;
+  }
+
   function renderWalls(){
     const root = $('wallList'); root.innerHTML = '';
     project.walls.forEach((w, wi) => {
@@ -679,7 +719,7 @@
       el.className = 'card wall-card';
       el.setAttribute('data-card-wall-id', w.id);
       const nOpen = (w.openings || []).length;
-      const gableTxt = WFEngine.hasGable(w) ? ` · gable ${w.gableLeft}→${w.gableRight}` : '';
+      const gableTxt = WFEngine.hasGable(w) ? ` · ${gableLabel(w)}` : '';
       const typeTxt = w.wallType === 'internal' ? ' · interna' : ' · perimetral';
       const sectionDepth = configuredWallDepth(w);
       const meta = `${w.width}×${w.height} cm · sección ${$('face')?.value||38}×${sectionDepth} mm${typeTxt}${gableTxt} · ${nOpen} abertura${nOpen === 1?'':'s'} · X${w.x??0} Y${w.y??0} · ${w.angle??0}°`;
@@ -754,9 +794,10 @@
               </div>
             </div>
             <div class="wall-form-section wall-opening-section">
-              <div class="wall-form-heading"><span class="step-number">5</span><div><h3>Aberturas y gable</h3><p>Configurá cada vano por separado, incluido el dintel simple o doble.</p></div></div>
-              <label class="toggle-row gable-toggle"><input type="checkbox" data-wall="${w.id}" data-field="gableEnabled" ${w.gableEnabled?'checked':''}> Incluir gable sobre la solera superior</label>
-              ${w.gableEnabled?`<div class="grid"><div class="field"><label>Altura extra izquierda (cm)</label><input type="number" min="0" step="0.5" data-wall="${w.id}" data-field="gableLeft" value="${w.gableLeft}"></div><div class="field"><label>Altura extra derecha (cm)</label><input type="number" min="0" step="0.5" data-wall="${w.id}" data-field="gableRight" value="${w.gableRight}"></div></div>`:''}
+              <div class="wall-form-heading"><span class="step-number">5</span><div><h3>Aberturas y frontón</h3><p>Configurá cada vano por separado y definí la forma del frontón.</p></div></div>
+              <label class="toggle-row gable-toggle"><input type="checkbox" data-wall="${w.id}" data-field="gableEnabled" ${w.gableEnabled?'checked':''}> Incluir frontón sobre la solera superior</label>
+              ${w.gableEnabled?gableFieldsMarkup(w):''}
+              <p class="help">Se permiten ventanas dentro del frontón si el dintel queda bajo la pendiente.</p>
               <div class="opening-list-heading"><strong>Aberturas</strong><button class="primary btn-sm" data-add-opening="${w.id}">＋ Agregar abertura</button></div>
             <div id="openings-${w.id}"></div>
             </div>
@@ -796,7 +837,22 @@
       const w = project.walls.find(x => x.id === t.dataset.wall);
       if(w){
         const field = t.dataset.field;
-        if(field === 'gableEnabled'){ pushUndoSnapshot('activar/desactivar gable', true); w.gableEnabled = !!t.checked; if(w.gableEnabled && (+w.gableLeft||0) === 0 && (+w.gableRight||0) === 0){ w.gableLeft = Math.max(20, Math.round(w.height*0.15)); w.gableRight = Math.max(20, Math.round(w.height*0.15)); } renderWalls(); renderPlan(); save(); return; }
+        if(field === 'gableEnabled'){
+          pushUndoSnapshot('activar/desactivar frontón', true);
+          w.gableEnabled = !!t.checked;
+          if(w.gableEnabled){
+            if(w.gableProfile==='custom'&&(+w.gableLeft||0)===0&&(+w.gableRight||0)===0){
+              w.gableLeft=Math.max(20,Math.round(w.height*0.15));
+              w.gableRight=Math.max(20,Math.round(w.height*0.15));
+            }else if(w.gableProfile!=='custom'&&!(Number(w.gableRise)>0))w.gableRise=60;
+          }
+          renderWalls(); renderPlan(); save(); return;
+        }
+        if(field === 'gableProfile' || field === 'gableMeasureMode'){
+          pushUndoSnapshot('cambiar configuración del frontón', true);
+          w[field]=t.value;
+          renderWalls(); renderPlan(); save(); return;
+        }
         if(field === 'wallType'){ pushUndoSnapshot('cambiar tipo de pared', true); w.wallType = (t.value === 'internal'?'internal':'perimeter'); renderWalls(); renderPlan(); save(); return; }
         if(field === 'anglePreset'){
           const v = t.value;
@@ -813,6 +869,11 @@
           if(value && (!Number.isFinite(depth) || depth < 20 || depth > 1000)){
             alert('La profundidad de sección debe estar entre 20 y 1000 mm, o dejala vacía para usar el valor general.');
             return;
+          }
+          if(field === 'gablePitch' && t.value.trim()===''){
+            pushUndoSnapshot('usar pendiente predeterminada', true);
+            delete w.gablePitch;
+            save(); renderWalls(); renderPlan(); return;
           }
           pushUndoSnapshot('editar profundidad de pared', true);
           if(value) w.depth = depth;
@@ -843,7 +904,8 @@
         }
         w[field] = +t.value;
         save();
-        if(['x','y','width','height','gableLeft','gableRight'].includes(field)) renderPlan();
+        if(field.startsWith('gable')) renderWalls();
+        if(['x','y','width','height','gableLeft','gableRight','gableRise','gablePeakPosition','gableOverhangLeft','gableOverhangRight'].includes(field)) renderPlan();
       }
     }
     if(t.dataset.opening){
@@ -927,9 +989,9 @@
     if(t.dataset.removeOpening !== undefined){ pushUndoSnapshot('eliminar abertura', true); const w = project.walls.find(x => x.id === t.dataset.removeOpening); w.openings.splice(+t.dataset.index, 1); renderWalls(); renderPlan(); save(); }
   });
 
-  ['spacing','face','externalDepth','internalDepth','topLayers','headerLayers','sillLayers','blocking','blockingSpacing','kerf','waste','stockLengths','cornerLType','cornerTType','bottomPlateInterrupted','plateWaste','clientName','clientDoc','clientPhone','clientEmail','clientAddress','clientCity','clientQuoteNumber','clientNotes'].forEach(id => {
+  ['spacing','face','externalDepth','internalDepth','topLayers','headerLayers','sillLayers','blocking','blockingSpacing','gablePitch','gableStudSpacing','gableRafterLayers','kerf','waste','stockLengths','cornerLType','cornerTType','bottomPlateInterrupted','plateWaste','clientName','clientDoc','clientPhone','clientEmail','clientAddress','clientCity','clientQuoteNumber','clientNotes'].forEach(id => {
     const el = $(id); if(!el) return;
-    el.addEventListener('change', () => { pushUndoSnapshot(`editar ${id}`, false); save(); if(id === 'face' || id === 'externalDepth' || id === 'internalDepth'){ renderWalls(); renderPlan(); } else if(id === 'headerLayers'){ renderWalls(); } });
+    el.addEventListener('change', () => { pushUndoSnapshot(`editar ${id}`, false); save(); if(id === 'face' || id === 'externalDepth' || id === 'internalDepth' || id === 'gablePitch' || id === 'gableStudSpacing' || id === 'gableRafterLayers'){ renderWalls(); renderPlan(); } else if(id === 'headerLayers'){ renderWalls(); } });
   });
 
   $('showDims').addEventListener('change', () => { prefs.showDims = $('showDims').checked; savePrefs(); renderPlan(); });
@@ -1296,7 +1358,7 @@
 
     const showFaceCols = showNames;
     const openingRows=safeWalls.flatMap(w=>(w.openings||[]).map((o,i)=>`<tr><td>${esc(w.name)}</td><td>${o.type==='door'?'Puerta':'Ventana'} ${i+1}</td><td>${Number(o.x||0).toFixed(1)} cm</td><td>${Number(o.width||0).toFixed(1)} × ${Number(o.height||0).toFixed(1)} cm</td><td>${o.type==='door'?'—':Number(o.sill||0).toFixed(1)+' cm'}</td><td>${(Number(o.x||0)+Number(o.width||0)).toFixed(1)} cm</td><td>${(Number(o.headerDepthIn)||w.depth/25.4).toFixed(2)} in</td></tr>`)).join('');
-    $('planWallList').innerHTML = `<div class="card"><h3>Posición de paredes</h3><div class="table-wrap"><table><thead><tr>${showNames?'<th>Pared</th>':''}${showFaceCols?'<th>Cara A</th><th>Cara B</th>':''}<th>Inicio X</th><th>Inicio Y</th><th>Final X</th><th>Final Y</th><th>Largo</th><th>Altura</th><th>Sección (mm)</th><th>Ángulo</th><th>Tipo</th><th>Gable</th></tr></thead><tbody>${safeWalls.map(w => { const rad = w.angle*Math.PI/180; const fx = w.x + w.width*Math.cos(rad); const fy = w.y + w.width*Math.sin(rad); const typeTxt = w.wallType === 'internal'?'Interna':'Perimetral'; return `<tr>${showNames?'<td>'+esc(w.name)+'</td>':''}${showFaceCols?`<td>${w.nameA?esc(w.nameA):'<span class="muted">—</span>'}</td><td>${w.nameB?esc(w.nameB):'<span class="muted">—</span>'}</td>`:''}<td>${w.x.toFixed(1)}</td><td>${w.y.toFixed(1)}</td><td>${fx.toFixed(1)}</td><td>${fy.toFixed(1)}</td><td>${w.width.toFixed(1)} cm</td><td>${w.height.toFixed(1)} cm</td><td>${safeNum($('face')?.value,38)}×${w.depth} mm</td><td>${w.angle.toFixed(1)}°</td><td>${typeTxt}</td><td>${WFEngine.hasGable(w)?w.gableLeft+'→'+w.gableRight:'—'}</td></tr>`; }).join('')}</tbody></table></div>${openingRows?`<h3 style="margin-top:18px">Aberturas y cotas</h3><div class="table-wrap"><table><thead><tr><th>Pared</th><th>Tipo</th><th>Inicio desde pared</th><th>Ancho × alto</th><th>Antepecho</th><th>Final</th><th>Dintel de canto</th></tr></thead><tbody>${openingRows}</tbody></table></div>`:'<p class="muted">No hay aberturas cargadas.</p>'}</div>`;
+    $('planWallList').innerHTML = `<div class="card"><h3>Posición de paredes</h3><div class="table-wrap"><table><thead><tr>${showNames?'<th>Pared</th>':''}${showFaceCols?'<th>Cara A</th><th>Cara B</th>':''}<th>Inicio X</th><th>Inicio Y</th><th>Final X</th><th>Final Y</th><th>Largo</th><th>Altura</th><th>Sección (mm)</th><th>Ángulo</th><th>Tipo</th><th>Frontón</th></tr></thead><tbody>${safeWalls.map(w => { const rad = w.angle*Math.PI/180; const fx = w.x + w.width*Math.cos(rad); const fy = w.y + w.width*Math.sin(rad); const typeTxt = w.wallType === 'internal'?'Interna':'Perimetral'; return `<tr>${showNames?'<td>'+esc(w.name)+'</td>':''}${showFaceCols?`<td>${w.nameA?esc(w.nameA):'<span class="muted">—</span>'}</td><td>${w.nameB?esc(w.nameB):'<span class="muted">—</span>'}</td>`:''}<td>${w.x.toFixed(1)}</td><td>${w.y.toFixed(1)}</td><td>${fx.toFixed(1)}</td><td>${fy.toFixed(1)}</td><td>${w.width.toFixed(1)} cm</td><td>${w.height.toFixed(1)} cm</td><td>${safeNum($('face')?.value,38)}×${w.depth} mm</td><td>${w.angle.toFixed(1)}°</td><td>${typeTxt}</td><td>${WFEngine.hasGable(w)?gableLabel(w):'—'}</td></tr>`; }).join('')}</tbody></table></div>${openingRows?`<h3 style="margin-top:18px">Aberturas y cotas</h3><div class="table-wrap"><table><thead><tr><th>Pared</th><th>Tipo</th><th>Inicio desde pared</th><th>Ancho × alto</th><th>Antepecho</th><th>Final</th><th>Dintel de canto</th></tr></thead><tbody>${openingRows}</tbody></table></div>`:'<p class="muted">No hay aberturas cargadas.</p>'}</div>`;
 
     bindHoverListeners();
     bindPlanInteractions();
@@ -1877,7 +1939,7 @@
       </div>`;
 
       if(plates && plates.totalsArray && plates.totalsArray.length){
-        let pBody = `<p class="muted">Despiece geométrico con anidamiento rectangular: descuenta puertas y ventanas, incorpora gables, permite girar piezas y reutiliza espacios libres de las placas. Margen de compra aplicado: ${g.plateWaste}%. Los gables se anidan por su envolvente rectangular, por lo que el recorte triangular se considera conservador y no se reutiliza como forma irregular. El anidamiento no comprueba que cada junta de placa coincida con montantes o cadenetas ni define el patrón de fijaciones; verificá esos apoyos antes de construir.</p>`;
+        let pBody = `<p class="muted">Despiece geométrico con anidamiento rectangular: descuenta puertas y ventanas, incorpora frontones según su perfil, permite girar piezas y reutiliza espacios libres de las placas. Margen de compra aplicado: ${g.plateWaste}%. Las bandas triangulares y los recortes irregulares se computan de forma conservadora y no se reutilizan como piezas de forma libre. El anidamiento no comprueba que cada junta de placa coincida con montantes o cadenetas ni define el patrón de fijaciones; verificá esos apoyos antes de construir.</p>`;
         pBody += `<div class="table-wrap"><table><thead><tr><th>Placa</th><th>Material</th><th class="num">Área a cubrir</th><th class="num">Placas base</th><th class="num">Placas +${g.plateWaste}%</th><th class="num">Desperdicio (m²)</th></tr></thead><tbody>`;
         plates.totalsArray.forEach(t => { pBody += `<tr><td>${esc(t.plate.name)}</td><td>${esc(t.plate.type)} ${t.plate.thickness}mm (${t.plate.w}×${t.plate.h}cm)</td><td class="num">${t.area.toFixed(2)} m²</td><td class="num">${t.platesBase}</td><td class="num"><b>${t.platesWaste}</b></td><td class="num">${t.wasteArea.toFixed(2)}</td></tr>`; });
         pBody += `</tbody></table></div>`;
@@ -1929,7 +1991,7 @@
         Mostrar cotas en los esquemas
       </label>`;
       walls.forEach((w, i) => {
-        const gTxt = w.hasGable ? ` + gable ${w.gableLeft}→${w.gableRight}` : '';
+        const gTxt = w.hasGable ? ` · ${gableLabel(w,g)}` : '';
         const tTxt = w.wallType === 'internal' ? ' · interna' : ' · perimetral';
         const filters = ensureDefaultFilters(w.id);
         const present = groupsPresent(w);
@@ -1952,7 +2014,7 @@
       });
       html += `</div>`;
 
-      html += `<div class="card"><h3>Advertencias y alcance</h3><div class="alert">Este resultado es un cómputo geométrico preliminar. No constituye cálculo estructural certificado. La cantidad y sección de montantes, dinteles, anclajes, uniones y arriostramientos deben verificarse según cargas, especie y grado de madera, normativa local y profesional competente.</div><div class="alert">Placas: se genera un anidamiento rectangular con aberturas y gables. Las piezas de gable se ubican por su envolvente rectangular, por lo que el cálculo es conservador y no aprovecha recortes triangulares irregulares. El algoritmo no valida apoyos de juntas ni patrón de fijación de placas.</div><div class="alert">Distribución de montantes: la grilla se ancla a las esquinas. Los vanos consumen montantes estrictamente dentro del vano. Los King/Jack se agregan siempre en el borde del vano. Si el spacing no es submúltiplo del ancho de placa, se emite advertencia.</div><p class="muted">Alcance: estructura de madera + placas por cara + empalmes desplazados + distribución modulada por placas + reyes compartidos + optimización real de cortes.</p></div>`;
+      html += `<div class="card"><h3>Advertencias y alcance</h3><div class="alert">Este resultado es un cómputo geométrico preliminar. No constituye cálculo estructural certificado. La cantidad y sección de montantes, dinteles, anclajes, uniones y arriostramientos deben verificarse según cargas, especie y grado de madera, normativa local y profesional competente.</div><div class="alert">Placas: el área de frontones y aberturas se calcula según el perfil. Las bandas triangulares se anidan con envolventes rectangulares conservadoras; no se optimizan recortes de forma libre ni se validan apoyos de juntas o patrón de fijación.</div><div class="alert">Distribución de montantes: la grilla se ancla a las esquinas. Los vanos consumen montantes estrictamente dentro del vano. Los King/Jack se agregan siempre en el borde del vano. Si el spacing no es submúltiplo del ancho de placa, se emite advertencia.</div><p class="muted">Alcance: estructura de madera + placas por cara + empalmes desplazados + distribución modulada por placas + reyes compartidos + optimización real de cortes.</p></div>`;
 
       $('resultContent').innerHTML = html;
       ensureTooltip();
@@ -1973,10 +2035,15 @@
     const fs = filters || { soleras:true, montantes:true, dinteles:true, alfeizares:true, cadenetas:true, bloqueos:true, refuerzos:true, gable:true, otros:true };
     const ptMap = pieceToTable || new Map();
     const f = g.face/10, d = Number(w.depth ?? g.depth)/10;
-    const gL = w.hasGable ? Math.max(0, Number(w.gableLeft)||0) : 0;
-    const gR = w.hasGable ? Math.max(0, Number(w.gableRight)||0) : 0;
-    const totalH = w.height + Math.max(gL, gR);
-    const scale = Math.min(760/w.width, 360/totalH);
+    const profilePoints = w.hasGable ? (w.gablePoints||WFEngine.gableProfilePoints(w,g)) : [];
+    const roofPoints = w.hasGable ? WFEngine.gableRoofPoints(w,g) : [];
+    const peakPoint = profilePoints.reduce((best,point)=>point.y>best.y?point:best,{x:0,y:0});
+    const gMax = Math.max(0,...roofPoints.map(point=>point.y));
+    const overhangL = Math.max(0,Number(w.gableOverhangLeft)||0);
+    const overhangR = Math.max(0,Number(w.gableOverhangRight)||0);
+    const totalH = w.height + gMax;
+    const spanWidth = w.width + overhangL + overhangR;
+    const scale = Math.min(760/spanWidth, 360/totalH);
     const sortedOps = [...(w.openings||[])].sort((a,b) => (Number(a.x)||0) - (Number(b.x)||0));
     const hasGable = w.hasGable;
 
@@ -1984,22 +2051,27 @@
     const padRight  = drawDims ? (hasGable ? 56 : 30) : 28;
     const padTop    = drawDims ? 96 : 28;
     const padBottom = drawDims ? 46 : 28;
-    const W = w.width*scale;
+    const W = spanWidth*scale;
+    const wallW = w.width*scale;
     const H = totalH*scale;
     const svgW = W + padLeft + padRight;
     const svgH = H + padTop + padBottom;
     const padX = padLeft;
 
-    const px = x => padX + x*scale;
+    const px = x => padX + (x+overhangL)*scale;
     const py = y => padTop + (totalH - y)*scale;
 
     let s = `<svg viewBox="0 0 ${svgW} ${svgH}" width="${svgW}" height="${svgH}" xmlns="http://www.w3.org/2000/svg">`;
 
-    s += `<rect x="${px(0)}" y="${py(w.height)}" width="${W}" height="${w.height*scale}" fill="#f7f2e6" stroke="#38483d" stroke-width="2"/>`;
+    s += `<rect x="${px(0)}" y="${py(w.height)}" width="${wallW}" height="${w.height*scale}" fill="#f7f2e6" stroke="#38483d" stroke-width="2"/>`;
     if(hasGable){
-      const yL = py(w.height + gL);
-      const yR = py(w.height + gR);
-      s += `<polygon points="${px(0)},${py(w.height)} ${px(w.width)},${py(w.height)} ${px(w.width)},${yR} ${px(0)},${yL}" fill="#ecfdf5" stroke="#0f766e" stroke-width="1.5" stroke-dasharray="4 3"/>`;
+      const outline=[{x:0,y:0},{x:w.width,y:0},...profilePoints.slice().reverse()];
+      const points=outline.map(point=>`${px(point.x)},${py(w.height+point.y)}`).join(' ');
+      s += `<polygon points="${points}" fill="#ecfdf5" stroke="#0f766e" stroke-width="1.5" stroke-dasharray="4 3"/>`;
+      if(overhangL||overhangR){
+        const roofLine=roofPoints.map(point=>`${px(point.x)},${py(w.height+point.y)}`).join(' ');
+        s += `<polyline points="${roofLine}" fill="none" stroke="#0f766e" stroke-width="2"/>`;
+      }
     }
 
     if(drawDims){
@@ -2031,7 +2103,7 @@
       };
 
       // --- Cotas horizontales (3 filas arriba de la pared) ---
-      const yTopPared = py(w.height + Math.max(gL, gR));
+      const yTopPared = py(w.height + peakPoint.y);
       const yN1 = yTopPared - 14;
       const yN2 = yN1 - 16;
       const yN3 = yN2 - 16;
@@ -2120,16 +2192,15 @@
       drawVDim(0, w.height, xN3, w.height.toFixed(0));
 
       if(hasGable){
-        const gMax = Math.max(gL, gR);
-        const topGable = w.height + gMax;
-        const xRight = px(w.width) + 24;
-        s += `<line x1="${px(w.width)}" y1="${py(w.height)}" x2="${xRight - dimTickHalf}" y2="${py(w.height)}" stroke="#a0a8a0" stroke-width="0.5" stroke-dasharray="2,2" fill="none"/>`;
-        s += `<line x1="${px(w.width)}" y1="${py(topGable)}" x2="${xRight - dimTickHalf}" y2="${py(topGable)}" stroke="#a0a8a0" stroke-width="0.5" stroke-dasharray="2,2" fill="none"/>`;
-        s += `<line class="schematic-wall-dim" x1="${xRight}" y1="${py(w.height)}" x2="${xRight}" y2="${py(topGable)}" stroke="#68766d" stroke-width="0.9" fill="none"/>`;
-        s += `<line class="schematic-wall-dim-tick" x1="${xRight-dimTickHalf}" y1="${py(w.height)}" x2="${xRight+dimTickHalf}" y2="${py(w.height)}" stroke="#68766d" stroke-width="0.9"/>`;
-        s += `<line class="schematic-wall-dim-tick" x1="${xRight-dimTickHalf}" y1="${py(topGable)}" x2="${xRight+dimTickHalf}" y2="${py(topGable)}" stroke="#68766d" stroke-width="0.9"/>`;
+        const topGable = w.height + peakPoint.y;
+        const xDim = px(Math.min(w.width+overhangR,peakPoint.x+24/scale));
+        s += `<line x1="${px(peakPoint.x)}" y1="${py(w.height)}" x2="${px(peakPoint.x)}" y2="${py(topGable)-dimTickHalf}" stroke="#a0a8a0" stroke-width="0.5" stroke-dasharray="2,2" fill="none"/>`;
+        s += `<line x1="${px(peakPoint.x)}" y1="${py(topGable)}" x2="${xDim-dimTickHalf}" y2="${py(topGable)}" stroke="#a0a8a0" stroke-width="0.5" stroke-dasharray="2,2" fill="none"/>`;
+        s += `<line class="schematic-wall-dim" x1="${xDim}" y1="${py(w.height)}" x2="${xDim}" y2="${py(topGable)}" stroke="#68766d" stroke-width="0.9" fill="none"/>`;
+        s += `<line class="schematic-wall-dim-tick" x1="${xDim-dimTickHalf}" y1="${py(w.height)}" x2="${xDim+dimTickHalf}" y2="${py(w.height)}" stroke="#68766d" stroke-width="0.9"/>`;
+        s += `<line class="schematic-wall-dim-tick" x1="${xDim-dimTickHalf}" y1="${py(topGable)}" x2="${xDim+dimTickHalf}" y2="${py(topGable)}" stroke="#68766d" stroke-width="0.9"/>`;
         const yy = (py(w.height)+py(topGable))/2;
-        s += `<text class="schematic-wall-dim-text" x="${xRight+3}" y="${yy}" text-anchor="middle" font-size="9" font-weight="700" fill="#315b46" stroke="#fff" stroke-width="2" paint-order="stroke" stroke-linejoin="round" transform="rotate(-90 ${xRight+3} ${yy})">${gMax.toFixed(0)}</text>`;
+        s += `<text class="schematic-wall-dim-text" x="${xDim+3}" y="${yy}" text-anchor="middle" font-size="9" font-weight="700" fill="#315b46" stroke="#fff" stroke-width="2" paint-order="stroke" stroke-linejoin="round" transform="rotate(-90 ${xDim+3} ${yy})">${peakPoint.y.toFixed(0)}</text>`;
       }
     }
 
@@ -2151,11 +2222,9 @@
       const wallId = w.id || '';
       let ww, hh, xx, yy;
       if(p.axis === 'diag'){
-        const m = hasGable ? ((gR - gL)/Math.max(w.width,1)) : 0;
-        const dx = p.len/Math.sqrt(1+m*m);
-        const xL = padX + p.x*scale, xR = padX + (p.x+dx)*scale;
-        const yL = padTop + (totalH-p.y)*scale - d*scale;
-        const yR = padTop + (totalH-p.yEnd)*scale - d*scale;
+        const xL = px(p.x), xR = px(p.xEnd);
+        const yL = py(p.y) - d*scale;
+        const yR = py(p.yEnd) - d*scale;
         const hh0 = Math.max(1.5, d*scale);
         const ddx = xR-xL, ddy = yR-yL; const ll = Math.sqrt(ddx*ddx+ddy*ddy)||1; const ux = ddx/ll, uy = ddy/ll; const px2 = -uy, py2 = ux;
         const pts = [[xL,yL],[xR,yR],[xR+px2*hh0,yR+py2*hh0],[xL+px2*hh0,yL+py2*hh0]].map(pt => pt.join(',')).join(' ');
@@ -2195,13 +2264,12 @@
     });
 
     if(!drawDims){
-      s += `<text x="${padX+W/2}" y="${padTop-8}" text-anchor="middle" font-size="12" fill="currentColor">${w.width} cm</text>`;
+      s += `<text x="${px(w.width/2)}" y="${padTop-8}" text-anchor="middle" font-size="12" fill="currentColor">${w.width} cm</text>`;
       const labelY = totalH;
       s += `<text x="${padX-6}" y="${padTop+H/2}" text-anchor="middle" font-size="12" fill="currentColor" transform="rotate(-90 ${padX-6} ${padTop+H/2})">${labelY.toFixed(1)} cm</text>`;
     }
     if(hasGable){
-      s += `<text x="${padX-2}" y="${py(w.height + gL) - 4}" text-anchor="end" font-size="10" fill="#0f766e">+${gL}</text>`;
-      s += `<text x="${padX+W+2}" y="${py(w.height + gR) - 4}" text-anchor="start" font-size="10" fill="#0f766e">+${gR}</text>`;
+      s += `<text x="${px(peakPoint.x)}" y="${py(w.height+peakPoint.y)-4}" text-anchor="middle" font-size="10" fill="#0f766e">cumbrera +${peakPoint.y.toFixed(0)} cm</text>`;
     }
 
     s += `</svg>`;
@@ -2300,10 +2368,8 @@
     </style></head><body>`;
     h += `<div class="page"><h1>Guía visual de paredes</h1><div class="meta">Proyecto: ${esc(project.name||'')} · Presupuesto N° ${esc(quoteNumber)} · Fecha ${today}${client.name?' · Cliente: '+esc(client.name):''}</div><h2>Planta</h2><div class="schematic">${planSvg||'<div>Sin planta disponible.</div>'}</div></div>`;
     walls.forEach((w, idx) => {
-      const gL = w.hasGable ? w.gableLeft : 0;
-      const gR = w.hasGable ? w.gableRight : 0;
       const tTxt = w.wallType === 'internal' ? ' · interna' : ' · perimetral';
-      h += `<div class="page"><h1>${esc(w.name)}</h1><div class="wall-meta">Pared ${idx+1} de ${walls.length} · ${w.width} × ${w.height} cm${tTxt}${w.hasGable?' · gable '+gL+'→'+gR+' cm':''}</div><div class="schematic">${drawWall(w, g, null, null, true)}</div></div>`;
+      h += `<div class="page"><h1>${esc(w.name)}</h1><div class="wall-meta">Pared ${idx+1} de ${walls.length} · ${w.width} × ${w.height} cm${tTxt}${w.hasGable?' · '+gableLabel(w,g):''}</div><div class="schematic">${drawWall(w, g, null, null, true)}</div></div>`;
     });
     h += `</body></html>`;
     return h;

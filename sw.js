@@ -1,5 +1,5 @@
 'use strict';
-const CACHE_NAME = 'woodframing-pro-v9.2';
+const CACHE_NAME = 'woodframing-pro-v9.3';
 const CORE_ASSETS = [
   './', './index.html', './styles.css', './engine.js', './app.js',
   './manifest.webmanifest', './icon.svg'
