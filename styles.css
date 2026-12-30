@@ -131,6 +131,8 @@ details summary{cursor:pointer;font-weight:700;padding:7px 0}
 .opening{padding:14px;border-color:color-mix(in srgb,var(--accent) 22%,var(--line));background:var(--surface)}
 .opening-head strong{font-size:14px}
 .gable-toggle{padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface2)}
+.gable-settings-grid{margin-top:12px;padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--surface2)}
+.gable-derived-value{display:block;min-height:40px;padding:10px 12px;border-radius:9px;background:var(--surface);color:var(--accent);font-weight:700}
 @media(max-width:560px){
   .panel-intro{padding-top:14px}
   .section-heading{margin-bottom:15px}

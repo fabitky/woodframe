@@ -67,14 +67,97 @@
     return out;
   }
 
-  function hasGable(w){ return !!(w.gableEnabled && ((+w.gableLeft||0) > 0 || (+w.gableRight||0) > 0)); }
+  function gableProfilePoints(w, g={}){
+    if(!w?.gableEnabled || !(Number(w.width)>0)) return [];
+    const width = Number(w.width);
+    const profile = w.gableProfile || 'custom';
+    if(profile === 'custom') return [{x:0,y:Math.max(0,Number(w.gableLeft)||0)},{x:width,y:Math.max(0,Number(w.gableRight)||0)}];
+    const mode = w.gableMeasureMode || 'height';
+    const pitch = Number(w.gablePitch)>0 ? Number(w.gablePitch) : Number(g.gablePitch)||6;
+    const position = profile === 'gable' ? 50 : Math.max(5,Math.min(95,Number(w.gablePeakPosition)||50));
+    const peakX = width*position/100;
+    const rise = mode === 'pitch'
+      ? (profile === 'mono' ? width : Math.min(peakX,width-peakX))*pitch/12
+      : Math.max(0,Number(w.gableRise)||0);
+    if(profile === 'mono') return [{x:0,y:0},{x:width,y:rise}];
+    return [{x:0,y:0},{x:peakX,y:rise},{x:width,y:0}];
+  }
 
-  function gableHeightAt(w, x){
-    if(!w.gableEnabled) return 0;
-    const gL = +w.gableLeft||0, gR = +w.gableRight||0;
-    if(gL <= 0 && gR <= 0) return 0;
-    const t = Math.max(0, Math.min(1, x / Math.max(1, w.width)));
-    return gL + (gR - gL) * t;
+  function gableRoofPoints(w,g={}){
+    const points=gableProfilePoints(w,g);
+    if(points.length<2)return points;
+    const leftOverhang=Math.max(0,Number(w.gableOverhangLeft)||0);
+    const rightOverhang=Math.max(0,Number(w.gableOverhangRight)||0);
+    const first=points[0], second=points[1], penultimate=points[points.length-2], last=points[points.length-1];
+    const leftSlope=(second.y-first.y)/Math.max(1e-9,second.x-first.x);
+    const rightSlope=(last.y-penultimate.y)/Math.max(1e-9,last.x-penultimate.x);
+    return [
+      ...(leftOverhang?[{x:-leftOverhang,y:first.y-leftSlope*leftOverhang}]:[]),
+      ...points,
+      ...(rightOverhang?[{x:last.x+rightOverhang,y:last.y+rightSlope*rightOverhang}]:[])
+    ];
+  }
+
+  function gableHeightAt(w, x, g={}){
+    const points = gableProfilePoints(w,g);
+    if(!points.length) return 0;
+    const px = Math.max(0,Math.min(Number(w.width)||0,Number(x)||0));
+    for(let i=0;i<points.length-1;i++){
+      const a=points[i], b=points[i+1];
+      if(px<=b.x+1e-9){
+        const t=(px-a.x)/Math.max(1e-9,b.x-a.x);
+        return a.y+(b.y-a.y)*t;
+      }
+    }
+    return points[points.length-1].y;
+  }
+
+  function hasGable(w){
+    return !!(w?.gableEnabled && gableProfilePoints(w).some(point=>point.y>0));
+  }
+
+  function gableBandArea(w,xStart,xEnd,yStart,yEnd,g={}){
+    const points=gableProfilePoints(w,g);
+    if(!points.length || xEnd<=xStart || yEnd<=yStart) return 0;
+    const breaks=[xStart,xEnd];
+    points.forEach(point=>{if(point.x>xStart&&point.x<xEnd)breaks.push(point.x);});
+    const profileAt=x=>gableHeightAt(w,x,g);
+    for(let i=0;i<points.length-1;i++){
+      const a=points[i],b=points[i+1];
+      if(Math.abs(b.y-a.y)<1e-9)continue;
+      for(const y of [yStart,yEnd]){
+        const t=(y-a.y)/(b.y-a.y), x=a.x+t*(b.x-a.x);
+        if(t>0&&t<1&&x>xStart&&x<xEnd)breaks.push(x);
+      }
+    }
+    breaks.sort((a,b)=>a-b);
+    const visible=x=>Math.max(0,Math.min(yEnd-yStart,profileAt(x)-yStart));
+    let area=0;
+    for(let i=0;i<breaks.length-1;i++){
+      const a=breaks[i],b=breaks[i+1];
+      area+=(visible(a)+visible(b))*0.5*(b-a);
+    }
+    return area;
+  }
+
+  function gableArea(w,g={}){
+    const points=gableProfilePoints(w,g);
+    let area=0;
+    for(let i=0;i<points.length-1;i++) area+=(points[i].y+points[i+1].y)*0.5*(points[i+1].x-points[i].x);
+    return area;
+  }
+
+  function openingAreaInWall(w,o){
+    const y0=Math.max(0,Number(o.type==='door'?0:o.sill)||0);
+    const y1=y0+(Number(o.height)||0);
+    return Math.max(0,Math.min(Number(w.height)||0,y1)-Math.min(Number(w.height)||0,y0))*Math.max(0,Math.min(Number(w.width)||0,(Number(o.x)||0)+(Number(o.width)||0))-Math.max(0,Number(o.x)||0));
+  }
+
+  function openingAreaInGable(w,o,g={}){
+    const y0=Math.max(0,(Number(o.type==='door'?0:o.sill)||0)-(Number(w.height)||0));
+    const y1=Math.max(0,(Number(o.type==='door'?0:o.sill)||0)+(Number(o.height)||0)-(Number(w.height)||0));
+    const x0=Math.max(0,Number(o.x)||0), x1=Math.min(Number(w.width)||0,(Number(o.x)||0)+(Number(o.width)||0));
+    return gableBandArea(w,x0,x1,y0,y1,g);
   }
 
   function validateWall(w, g){
@@ -87,9 +170,16 @@
     // Soleras acostadas: inferior y superiores consumen f cada una.
     if(!(w.height > (g.topLayers+1)*f)) errs.push(`${w.name}: altura insuficiente para la sección y las soleras configuradas.`);
     if(w.gableEnabled){
-      const gL = +w.gableLeft||0, gR = +w.gableRight||0;
-      if(gL <= 0 && gR <= 0) errs.push(`${w.name}: gable activado pero sin altura en ninguno de los extremos.`);
-      if(gL < 0 || gR < 0) errs.push(`${w.name}: las alturas del gable no pueden ser negativas.`);
+      const profile=gableProfilePoints(w,g);
+      if(!profile.some(point=>point.y>0)) errs.push(`${w.name}: el frontón necesita una altura positiva.`);
+      if(!['custom','gable','asymmetric','mono'].includes(w.gableProfile||'custom')) errs.push(`${w.name}: el perfil de frontón no es válido.`);
+      if(w.gableProfile==='custom'&&((Number(w.gableLeft)||0)<0||(Number(w.gableRight)||0)<0)) errs.push(`${w.name}: las alturas del perfil personalizado no pueden ser negativas.`);
+      const effectivePitch=Number(w.gablePitch===undefined?(g.gablePitch??6):w.gablePitch);
+      if(w.gableMeasureMode==='pitch'&&(!Number.isFinite(effectivePitch)||effectivePitch<0.1||effectivePitch>24)) errs.push(`${w.name}: la pendiente debe estar entre 0,1:12 y 24:12.`);
+      if(w.gableMeasureMode==='height'&&w.gableProfile!=='custom'&&(!(Number(w.gableRise)>0)||Number(w.gableRise)>1000)) errs.push(`${w.name}: la altura de cumbrera debe estar entre 0 y 1000 cm.`);
+      if(w.gableProfile==='asymmetric'&&(!(Number(w.gablePeakPosition)>=5)||Number(w.gablePeakPosition)>95)) errs.push(`${w.name}: la posición de cumbrera debe estar entre 5% y 95%.`);
+      if(['gableOverhangLeft','gableOverhangRight'].some(key=>Number(w[key]||0)<0||Number(w[key]||0)>200)) errs.push(`${w.name}: los aleros deben estar entre 0 y 200 cm.`);
+      if(w.gablePitch!==undefined&&(!Number.isFinite(Number(w.gablePitch))||Number(w.gablePitch)<0.1||Number(w.gablePitch)>24)) errs.push(`${w.name}: la pendiente debe estar entre 0,1:12 y 24:12.`);
     }
     const sorted = [...w.openings].sort((a,b)=>a.x-b.x);
     for(let i=0; i<sorted.length; i++){
@@ -102,7 +192,7 @@
       }
       if(o.x < 0 || o.x+o.width > w.width) errs.push(`${label} está fuera de los límites de la pared.`);
       if(o.width <= 0 || o.height <= 0) errs.push(`${label} tiene dimensiones inválidas.`);
-      if(o.sill < 0 || o.sill+o.height > w.height) errs.push(`${label} supera la altura disponible de la pared.`);
+      if(o.sill < 0 || o.sill+o.height > w.height + (w.gableEnabled ? Math.max(...gableProfilePoints(w,g).map(point=>point.y),0) : 0)) errs.push(`${label} supera la altura disponible de la pared.`);
       if(o.x < g.face/10 || o.x+o.width > w.width - g.face/10) errs.push(`${label} no deja espacio para los montantes laterales completos.`);
       if(o.type === 'door' && o.sill !== 0) errs.push(`${label}: una puerta debe tener antepecho 0.`);
       const headerD = Number.isFinite(Number(o.headerDepthIn)) && Number(o.headerDepthIn) > 0
@@ -110,7 +200,14 @@
         : d;
       // Dintel compuesto por encima de la abertura: f (acostada) + capas de canto.
       // La luz libre de la abertura (sill → sill+height) queda intacta.
-      if(o.sill+o.height + f + headerD + g.topLayers*f > w.height+0.01) errs.push(`${label}: no queda altura suficiente para el dintel y la solera superior.`);
+      if(o.sill+o.height > w.height+0.01){
+        const headerSupport=Math.max(1,Number(o.jackStuds)||1)*f;
+        const headerLeft=Math.max(0,o.x-headerSupport),headerRight=Math.min(w.width,o.x+o.width+headerSupport);
+        const roofMin=Math.min(gableHeightAt(w,headerLeft,g),gableHeightAt(w,headerRight,g))+w.height;
+        if(!w.gableEnabled || o.sill+o.height+f+headerD > roofMin+0.01) errs.push(`${label}: el vano y su dintel superan la pendiente disponible del frontón.`);
+      }else if(o.sill+o.height + f + headerD + g.topLayers*f > w.height+0.01){
+        errs.push(`${label}: no queda altura suficiente para el dintel y la solera superior.`);
+      }
       if(i && sorted[i-1].x + sorted[i-1].width > o.x) errs.push(`${w.name}: hay aberturas superpuestas.`);
       if(o.width < g.face/10*2) errs.push(`${label} es demasiado angosta para la sección seleccionada.`);
       if(i && o.x - (sorted[i-1].x + sorted[i-1].width) < g.face/10*2) errs.push(`${w.name}: las aberturas ${i} y ${i+1} están demasiado próximas para resolver apoyos independientes; revisá el detalle.`);
@@ -281,35 +378,59 @@
     return out;
   }
 
-  function splitRafterByStock({w, g, H, gL, gR, maxStockCm, gableStudXs}){
-    const W = w.width; const dY = (gR-gL); const k = Math.sqrt(1 + (dY*dY)/(W*W));
-    const hipTotal = W*k; const yAtX = x => H+gL + dY*(x/W); const out = [];
-    if(!(maxStockCm > 0) || hipTotal <= maxStockCm+1e-6){ out.push(makePiece('Gable - rafter', 0, H+gL, hipTotal, 'diag', {yEnd:H+gR})); return out; }
-    const maxStockX = maxStockCm/k; const supportXs = [...gableStudXs].sort((a,b)=>a-b); const tolX = Math.max(30, maxStockX*0.05); let cursorX = 0;
-    while(true){
-      const restanteX = W-cursorX; const restanteReal = restanteX*k;
-      if(restanteReal <= maxStockCm+1e-6){ const lenReal = restanteReal; if(lenReal > 0.01){ out.push(makePiece('Gable - rafter', cursorX, yAtX(cursorX), lenReal, 'diag', {yEnd:yAtX(W)})); } break; }
-      const tentativoX = cursorX+maxStockX; let mejor=null, mejorDist=Infinity;
-      for(const sx of supportXs){ if(sx <= cursorX+0.5) continue; const d = tentativoX-sx; if(d >= 0 && d <= tolX && d < mejorDist){ mejorDist=d; mejor=sx; } }
-      const corteX = (mejor !== null) ? mejor : tentativoX; const lenReal = (corteX-cursorX)*k;
-      if(lenReal > 0.01){ out.push(makePiece('Gable - rafter', cursorX, yAtX(cursorX), lenReal, 'diag', {yEnd:yAtX(corteX)})); }
-      cursorX = corteX;
+  function splitRafterByStock({w,g,H,maxStockCm,gableStudXs}){
+    const out=[],points=gableRoofPoints(w,g),supports=[...gableStudXs,...points.map(point=>point.x)].sort((a,b)=>a-b);
+    for(let i=0;i<points.length-1;i++){
+      const a=points[i],b=points[i+1],dx=b.x-a.x,dy=b.y-a.y;
+      const segmentLength=Math.hypot(dx,dy);
+      if(segmentLength<=0.01)continue;
+      let cursor=0;
+      while(cursor<segmentLength-0.01){
+        let end=Math.min(segmentLength,cursor+(maxStockCm>0?maxStockCm:segmentLength));
+        if(end<segmentLength-0.01){
+          const targetX=a.x+dx*(end/segmentLength),tolerance=Math.max(30,(maxStockCm||segmentLength)*0.05);
+          const candidates=supports.filter(x=>x>a.x+dx*(cursor/segmentLength)+0.5&&x<targetX+0.01&&Math.abs(x-targetX)<=tolerance);
+          if(candidates.length){
+            const chosen=candidates.reduce((best,x)=>Math.abs(x-targetX)<Math.abs(best-targetX)?x:best,candidates[0]);
+            end=dx===0?end:(chosen-a.x)/dx*segmentLength;
+          }
+        }
+        const t0=cursor/segmentLength,t1=end/segmentLength;
+        const x0=a.x+dx*t0,x1=a.x+dx*t1,y0=H+a.y+dy*t0,y1=H+a.y+dy*t1;
+        if(end-cursor>0.01)out.push(makePiece('Gable - rafter',x0,y0,end-cursor,'diag',{xEnd:x1,yEnd:y1}));
+        cursor=end;
+      }
     }
     return out;
   }
 
   function buildGable(w, g){
-    const pieces = []; const gL = +w.gableLeft||0, gR = +w.gableRight||0; if(!hasGable(w)) return pieces;
-    const H = +w.height||0; const f = g.face/10; const xs = [];
-    for(let x = g.spacing; x < w.width-g.spacing+0.01; x += g.spacing){ if(x >= f && x <= w.width-f) xs.push(x); }
-    if(gL > 5 && f <= w.width/2) xs.push(f);
-    if(gR > 5 && w.width-f > w.width/2 && !xs.some(x => Math.abs(x-(w.width-f)) < 0.5)) xs.push(w.width-f);
-    xs.sort((a,b)=>a-b); const dedup = []; for(const x of xs){ if(!dedup.length || x-dedup[dedup.length-1] > 0.5) dedup.push(x); }
+    const pieces = []; if(!hasGable(w)) return pieces;
+    const H = +w.height||0, f = g.face/10, spacing=Number(g.gableStudSpacing??g.spacing), xs = [];
+    for(let x = spacing; x < w.width-spacing+0.01; x += spacing){ if(x >= f && x <= w.width-f) xs.push(x); }
+    if(f <= w.width/2) xs.push(f);
+    if(w.width-f > w.width/2) xs.push(w.width-f);
+    gableProfilePoints(w,g).slice(1,-1).forEach(point=>xs.push(point.x));
+    xs.sort((a,b)=>a-b); const dedup = []; for(const x of xs){ if(x>=0&&x<=w.width&&(!dedup.length || x-dedup[dedup.length-1] > 0.5)) dedup.push(x); }
     const stockCmList = [...new Set(g.stockLengths.split(',').map(x=>+x.trim()).filter(x=>x>0))].sort((a,b)=>a-b);
     const maxStockCm = stockCmList.length ? stockCmList[stockCmList.length-1] : 0;
-    const rafterPieces = splitRafterByStock({w, g, H, gL, gR, maxStockCm, gableStudXs:dedup});
-    rafterPieces.forEach(p => pieces.push(p));
-    for(const x of dedup){ const topY = H + gableHeightAt(w, x); const lenStud = topY-H; if(lenStud > 5) pieces.push(makePiece('Gable - montante', x-f/2, H, lenStud, 'v')); }
+    const rafterPieces = splitRafterByStock({w,g,H,maxStockCm,gableStudXs:dedup});
+    const rafterLayers=Math.max(1,Math.min(3,Number(g.gableRafterLayers)||1));
+    for(let layer=1;layer<=rafterLayers;layer++)rafterPieces.forEach(p=>pieces.push({...p,id:'p'+(pieceId++),layerIndex:layer}));
+    for(const x of dedup){
+      const topY = H + gableHeightAt(w,x,g);
+      let segments=[[H,topY]];
+      for(const op of (w.openings||[])){
+        if(x<Number(op.x)-0.01||x>Number(op.x)+Number(op.width)+0.01)continue;
+        const sill=op.type==='door'?0:Number(op.sill)||0;
+        const openingBottom=sill+Number(op.height||0);
+        const headerTop=openingBottom+f+headerDepthCm(op,g.depth);
+        const cutStart=Math.max(H,sill),cutEnd=Math.min(topY,headerTop);
+        if(cutEnd<=cutStart)continue;
+        segments=segments.flatMap(([a,b])=>cutEnd<=a||cutStart>=b?[[a,b]]:[[a,Math.min(b,cutStart)],[Math.max(a,cutEnd),b]].filter(([lo,hi])=>hi-lo>5));
+      }
+      segments.forEach(([bottom,top])=>{if(top-bottom>5)pieces.push(makePiece('Gable - montante',x-f/2,bottom,top-bottom,'v'));});
+    }
     return pieces;
   }
 
@@ -406,7 +527,7 @@
       }
     }
     const gablePieces = buildGable(w, g); gablePieces.forEach(p => pieces.push(p));
-    if(hasGable(w)) warnings.push('Gable agregado: rafter inclinado (dividido por largo comercial con empalmes sobre montantes de gable) + montantes cortos por encima de la solera superior.');
+    if(hasGable(w)) warnings.push('Frontón agregado: cabios según el perfil y el alero, divididos por largos comerciales; montantes modulados y recortados alrededor de las aberturas.');
     for(const op of openings){
       const nJ = Math.max(1, op.jackStuds||1);
       const kings = pieces.filter(p => (p.type === 'Montante lateral completo') && (Math.abs(p.x - (op.x - f - nJ*f)) < 0.5 || Math.abs(p.x - (op.x + op.width + nJ*f)) < 0.5));
@@ -419,10 +540,13 @@
       nombre, count: arr.length, lengths: arr.map(p => p.len), avgLen: arr.reduce((s,p)=>s+p.len,0)/arr.length, maxLen: Math.max(...arr.map(p=>p.len)), pieces: arr
     }));
     const areaWall = w.width*w.height/10000;
-    const areaGable = hasGable(w) ? ((+w.gableLeft||0)+(+w.gableRight||0))/2 * w.width/10000 : 0;
+    const areaGable = hasGable(w) ? gableArea(w,g)/10000 : 0;
     const gross = areaWall + areaGable;
-    const net = (w.width*w.height - openings.reduce((s,o)=>s+o.width*o.height,0))/10000 + areaGable;
-    return { name:w.name, width:w.width, height:w.height, depth:g.depth, wallType:w.wallType, faces:w.faces, hasGable:hasGable(w), gableLeft:+w.gableLeft||0, gableRight:+w.gableRight||0, openings, geometry:pieces, items, wallAreaM2:gross, netAreaM2:net, areaWallM2:areaWall, areaGableM2:areaGable, warnings };
+    const openingArea=openings.reduce((sum,opening)=>sum+openingAreaInWall(w,opening)+openingAreaInGable(w,opening,g),0);
+    const net = Math.max(0,w.width*w.height/10000+areaGable-openingArea/10000);
+    const profile=gableProfilePoints(w,g);
+    const rise=profile.reduce((max,point)=>Math.max(max,point.y),0);
+    return { name:w.name, width:w.width, height:w.height, depth:g.depth, wallType:w.wallType, faces:w.faces, hasGable:hasGable(w), gableEnabled:hasGable(w), gableProfile:w.gableProfile||'custom', gableMeasureMode:w.gableMeasureMode||'height', gablePitch:w.gablePitch, gableRise:rise, gablePeakPosition:w.gablePeakPosition, gableLeft:+w.gableLeft||0, gableRight:+w.gableRight||0, gableOverhangLeft:+w.gableOverhangLeft||0, gableOverhangRight:+w.gableOverhangRight||0, gablePoints:profile, openings, geometry:pieces, items, wallAreaM2:gross, netAreaM2:net, areaWallM2:areaWall, areaGableM2:areaGable, warnings };
   }
 
   function addJunctionReinforcement(wallsData, g){
@@ -637,7 +761,7 @@
     return defaultPlateForFace(w, side, plates);
   }
 
-  function wallPanelParts(w, plate, wallName, face, kerfCm){
+  function wallPanelParts(w, plate, wallName, face, kerfCm,g={}){
     const parts=[];
     const W=Math.max(0,Number(w.width)||0), H=Math.max(0,Number(w.height)||0);
     const sw=Math.max(1,Number(plate.w)||1), sh=Math.max(1,Number(plate.h)||1);
@@ -685,23 +809,28 @@
     // El gable se divide en paños cuya envolvente cabe en una placa.
     // La superficie neta se calcula como trapecio exacto; el anidamiento usa su rectángulo envolvente (conservador).
     if(hasGable(w)){
-      const gL=Math.max(0,Number(w.gableLeft)||0), gR=Math.max(0,Number(w.gableRight)||0);
-      const hAt=x=>gL+(gR-gL)*(x/Math.max(W,1));
+      const maxH=Math.max(...gableProfilePoints(w,g).map(point=>point.y),0), openingsGable=(w.openings||[]).map(o=>({
+        x:Number(o.x)||0,x2:(Number(o.x)||0)+(Number(o.width)||0),
+        y:Math.max(0,(Number(o.type==='door'?0:o.sill)||0)-H),
+        y2:Math.max(0,(Number(o.type==='door'?0:o.sill)||0)+(Number(o.height)||0)-H)
+      }));
       let bandIndex=1;
-      for(let x0=0;x0<W-0.001;x0+=sw){
-        const x1=Math.min(W,x0+sw), h0=hAt(x0), h1=hAt(x1), maxH=Math.max(h0,h1);
-        for(let y0=0;y0<maxH-0.001;y0+=sh){
-          const y1=Math.min(maxH,y0+sh), boxH=y1-y0;
-          // Integración trapezoidal de la porción real del gable dentro de esta banda.
-          const n=40, dx=(x1-x0)/n; let area=0;
-          for(let i=0;i<n;i++){
-            const xa=x0+i*dx, xb=xa+dx;
-            const fa=Math.max(0,Math.min(boxH,hAt(xa)-y0));
-            const fb=Math.max(0,Math.min(boxH,hAt(xb)-y0));
-            area+=(fa+fb)*0.5*dx;
+      for(let sheetX=0;sheetX<W-0.001;sheetX+=sw){
+        const sheetEnd=Math.min(W,sheetX+sw),xCuts=[sheetX,sheetEnd];
+        openingsGable.forEach(o=>{if(o.x>sheetX+0.001&&o.x<sheetEnd-0.001)xCuts.push(o.x);if(o.x2>sheetX+0.001&&o.x2<sheetEnd-0.001)xCuts.push(o.x2);});
+        xCuts.sort((a,b)=>a-b);
+        for(let xi=0;xi<xCuts.length-1;xi++){
+          const x0=xCuts[xi],x1=xCuts[xi+1],yCuts=[0,maxH];
+          for(let y=sh;y<maxH-0.001;y+=sh)yCuts.push(y);
+          openingsGable.forEach(o=>{if(o.x<=x0+0.001&&o.x2>=x1-0.001){if(o.y>0&&o.y<maxH)yCuts.push(o.y);if(o.y2>0&&o.y2<maxH)yCuts.push(o.y2);}});
+          yCuts.sort((a,b)=>a-b);
+          for(let yi=0;yi<yCuts.length-1;yi++){
+            const y0=yCuts[yi],y1=yCuts[yi+1];if(y1-y0<=0.001)continue;
+            let area=gableBandArea(w,x0,x1,y0,y1,g);
+            openingsGable.forEach(o=>{if(o.x<=x0+0.001&&o.x2>=x1-0.001)area-=Math.max(0,Math.min(y1,o.y2)-Math.max(y0,o.y))*(x1-x0);});
+            if(area<=0.1)continue;
+            parts.push({id:`${wallName}-${face}-G${bandIndex++}`,wall:wallName,face,x:0,y:0,w:x1-x0,h:y1-y0,area,kind:'gable',label:`${wallName} · frontón`});
           }
-          if(area<=0.1)continue;
-          parts.push({id:`${wallName}-${face}-G${bandIndex++}`,wall:wallName,face,x:0,y:0,w:x1-x0,h:boxH,area,kind:'gable',label:`${wallName} · gable`});
         }
       }
     }
@@ -777,17 +906,18 @@
     const rows=[];
     wallsData.forEach(wd=>{
       const w=wd.rawWall||wd;
-      const openingsArea=(w.openings||[]).reduce((s,o)=>s+(Number(o.width)||0)*(Number(o.height)||0),0)/10000;
       const wallArea=(Number(w.width)||0)*(Number(w.height)||0)/10000;
-      const gableArea=hasGable(w)?(((Number(w.gableLeft)||0)+(Number(w.gableRight)||0))/2)*(Number(w.width)||0)/10000:0;
-      const totalArea=Math.max(0,wallArea-openingsArea)+gableArea;
+      const gableM2=hasGable(w)?gableArea(w,g)/10000:0;
+      const wallOpeningArea=(w.openings||[]).reduce((sum,o)=>sum+openingAreaInWall(w,o),0)/10000;
+      const gableOpeningAreaTotal=(w.openings||[]).reduce((sum,o)=>sum+openingAreaInGable(w,o,g),0)/10000;
+      const totalArea=Math.max(0,wallArea-wallOpeningArea+gableM2-gableOpeningAreaTotal);
       const row={wallName:wd.name,wallType:w.wallType,faces:{}};
       ['A','B'].forEach(side=>{
         const pl=resolveFacePlate(w,side,plates);
         if(!pl){row.faces[side]={plate:null,area:0,platesBase:0,platesWaste:0,partsCount:0};return;}
         const t=totalsByPlate[pl.id];
         if(!t){row.faces[side]={plate:null,area:0,platesBase:0,platesWaste:0,partsCount:0};return;}
-        const parts=wallPanelParts(w,pl,wd.name,side,Math.max(0,Number(g.kerf)||0)/10);
+        const parts=wallPanelParts(w,pl,wd.name,side,Math.max(0,Number(g.kerf)||0)/10,g);
         t.parts.push(...parts); t.area+=totalArea; t.wallsUsed.add(wd.name);
         const plateArea=(pl.w*pl.h)/10000;
         row.faces[side]={plate:pl,area:totalArea,platesBase:Math.ceil(totalArea/plateArea),platesWaste:Math.ceil(totalArea*(1+wastePct/100)/plateArea),partsCount:parts.length};
@@ -811,7 +941,7 @@
       t.rectangularArea=t.parts.reduce((s,p)=>s+p.w*p.h,0)/10000;
       totalsArray.push(t);
     });
-    return {rows,totalsArray,wastePct,method:'Anidamiento rectangular MaxRects con rotación, kerf y reutilización de espacios libres. Los gables se anidan por envolvente rectangular conservadora.'};
+    return {rows,totalsArray,wastePct,method:'Anidamiento rectangular MaxRects con rotación, kerf y reutilización de espacios libres. Los frontones se subdividen por perfil y aberturas; las bandas parciales conservan envolventes rectangulares conservadoras.'};
   }
 
   function calc(walls, g, plates){
@@ -819,6 +949,10 @@
     if(!(g.spacing >= 20 && g.face > 0 && g.depth > 0 && g.blockingSpacing > 0)) throw Error('Revisá separación y dimensiones de sección.');
     if(g.waste < 0 || g.waste > 100) throw Error('El desperdicio de madera debe estar entre 0 y 100%.');
     if(g.plateWaste < 0 || g.plateWaste > 100) throw Error('El desperdicio de placas debe estar entre 0 y 100%.');
+    const defaultGablePitch=Number(g.gablePitch??6), gableStudSpacing=Number(g.gableStudSpacing??g.spacing), gableRafterLayers=Number(g.gableRafterLayers??1);
+    if(!Number.isFinite(defaultGablePitch)||defaultGablePitch<0.1||defaultGablePitch>24) throw Error('La pendiente predeterminada de los frontones debe estar entre 0,1:12 y 24:12.');
+    if(!Number.isFinite(gableStudSpacing)||gableStudSpacing<20||gableStudSpacing>1000) throw Error('La separación de montantes del frontón debe estar entre 20 y 1000 cm.');
+    if(![1,2,3].includes(gableRafterLayers)) throw Error('Los cabios inclinados deben tener 1, 2 o 3 capas.');
     const gCalc = { ...g, waste: g.waste/100 };
     const errors = walls.flatMap(w => validateWall(w, gCalc)); if(errors.length) throw Error(errors.join('\n'));
     const wallsCalc = walls.map(w => calcWall(w, gCalc));
@@ -835,7 +969,13 @@
     pointSegmentDistance,
     detectJunctions,
     hasGable,
+    gableProfilePoints,
+    gableRoofPoints,
     gableHeightAt,
+    gableBandArea,
+    gableArea,
+    openingAreaInWall,
+    openingAreaInGable,
     validateWall,
     makePiece,
     computeOpeningFraming,
