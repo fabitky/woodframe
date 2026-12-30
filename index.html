@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#263b32">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<title>Woodframing Pro v9 · Cómputo</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header>
+  <div class="head">
+    <div class="brand">🪵 Woodframing Pro <small>Cómputo geométrico de estructura · versión 9</small></div>
+    <div class="head-actions">
+      <div class="project-switcher">
+        <button class="project-btn" id="projectBtn"><span class="project-name" id="projectName">Proyecto</span><span class="caret">▾</span></button>
+        <div class="project-menu" id="projectMenu">
+          <div class="project-menu-label">Proyectos</div>
+          <div id="projectList"></div>
+          <div class="project-menu-sep"></div>
+          <button class="project-menu-action" id="newProjectBtn">➕ Nuevo proyecto</button>
+          <button class="project-menu-action" id="renameProjectBtn">✏️ Renombrar proyecto activo</button>
+          <button class="project-menu-action" id="duplicateProjectBtn">📋 Duplicar proyecto activo</button>
+          <button class="project-menu-action danger" id="deleteProjectBtn">🗑️ Eliminar proyecto activo</button>
+          <div class="project-menu-sep"></div>
+          <button class="project-menu-action" id="exportAllBtn">⬇ Exportar todos los proyectos</button>
+          <button class="project-menu-action" id="importAllBtn">⬆ Importar todos los proyectos</button>
+          <input type="file" id="importAllFile" accept=".json,application/json" class="hidden">
+          <div class="project-menu-sep"></div>
+          <button class="project-menu-action danger" id="deleteAllBtn">🗑️ Eliminar TODOS los proyectos</button>
+        </div>
+      </div>
+      <button class="ghost undo-btn" id="undoBtn" title="Deshacer el último cambio" disabled><span class="undo-label">↶ Deshacer</span><span class="undo-count" id="undoCount">0</span></button>
+      <button class="ghost" id="themeBtn">☾ Tema</button>
+      <button class="ghost" id="backupBtn">⬇ Copia</button>
+      <button class="ghost" id="restoreBtn">⬆ Restaurar</button>
+      <input id="restoreFile" type="file" accept=".json,application/json" style="display:none">
+    </div>
+  </div>
+  <div class="head-row2">
+    <div class="tabs-fixed">
+      <button class="active" data-panel="walls">Paredes</button>
+      <button data-panel="plan">Planta</button>
+      <button data-panel="settings">Configuración</button>
+      <button data-panel="results">Resultados</button>
+    </div>
+    <button class="calc-btn" id="calculate">Calcular materiales</button>
+  </div>
+</header>
+<main>
+<section id="walls" class="panel active">
+  <div class="between"><div><h2>Paredes del proyecto</h2><p class="muted">Ingresá dimensiones y aberturas. Las medidas se expresan en centímetros.</p></div></div>
+  <div id="wallList"></div>
+</section>
+<section id="plan" class="panel">
+  <div class="between">
+    <div><h2>Planta de la construcción</h2><p class="muted">Ubicá cada pared mediante coordenadas y orientación. La aplicación detecta encuentros geométricos entre paredes y muestra las aberturas con sus cotas.</p></div>
+    <div class="row no-print">
+      <label class="toggle-row"><input type="checkbox" id="showDims" checked> Ver cotas</label>
+      <label class="toggle-row"><input type="checkbox" id="showNames" checked> Ver nombres</label>
+      <button class="primary" id="refreshPlan">Actualizar planta</button>
+    </div>
+  </div>
+  <div class="card"><div id="planSummary" class="muted">Definí la posición de las paredes para ver la planta.</div><div class="schematic" id="planDrawing"></div><div id="junctionList"></div></div>
+  <div class="card">
+    <h3>Cómo ubicar las paredes</h3>
+    <p class="muted">Las coordenadas X e Y indican el punto inicial de la línea central de cada pared, en centímetros. La orientación define hacia dónde avanza su largo: 0° Este (+X), 90° Norte (+Y), 180° Oeste (−X) y 270° Sur (−Y). Usá el mismo punto de encuentro para unir extremos. La detección usa una tolerancia vinculada al espesor de la estructura.</p>
+    <p class="muted">En los encuentros L y T <b>se conservan todos los montantes</b> de ambas paredes. El refuerzo del encuentro se agrega según la configuración elegida en Configuración (tipo de esquina L y tipo de encuentro T).</p>
+  </div>
+  <div id="planWallList"></div>
+</section>
+<section id="settings" class="panel">
+  <h2>Configuración general</h2>
+  <p class="muted">Parámetros compartidos por todas las paredes del proyecto activo.</p>
+  <div class="card">
+    <h3>👤 Cliente</h3>
+    <div class="grid">
+      <div class="field"><label>Nombre / Razón social</label><input id="clientName" type="text" placeholder="Ej: Juan Pérez / Constructora XYZ"></div>
+      <div class="field"><label>DNI / CUIT</label><input id="clientDoc" type="text" placeholder="Ej: 20-12345678-9"></div>
+      <div class="field"><label>Teléfono</label><input id="clientPhone" type="text" placeholder="Ej: +54 11 5555-5555"></div>
+      <div class="field"><label>Email</label><input id="clientEmail" type="email" placeholder="Ej: juan@correo.com"></div>
+      <div class="field"><label>Dirección</label><input id="clientAddress" type="text" placeholder="Ej: Av. Siempre Viva 742"></div>
+      <div class="field"><label>Localidad / Provincia</label><input id="clientCity" type="text" placeholder="Ej: CABA / Buenos Aires"></div>
+      <div class="field"><label>N° presupuesto</label><input id="clientQuoteNumber" type="text" placeholder="Ej: P-20260101-001"></div>
+    </div>
+    <div style="margin-top:12px"><label>Notas del cliente</label><textarea id="clientNotes" rows="2" placeholder="Observaciones del cliente, condiciones, etc."></textarea></div>
+  </div>
+  <div class="card">
+    <h3>Estructura</h3>
+    <div class="grid">
+      <div class="field"><label>Separación entre montantes (cm)</label><input id="spacing" type="number" min="20" step="1" value="40"></div>
+      <div class="field"><label>Ancho de sección (mm)</label><input id="face" type="number" min="20" value="38"></div>
+      <div class="field"><label>Profundidad de sección (mm)</label><input id="depth" type="number" min="30" value="89"></div>
+      <div class="field"><label>Solera superior</label><select id="topLayers"><option value="1">Simple</option><option value="2" selected>Doble</option></select></div>
+      <div class="field"><label>Capas de dintel</label><select id="headerLayers"><option value="1">Simple</option><option value="2" selected>Doble</option><option value="3">Triple</option></select></div>
+      <div class="field"><label>Capas de alféizar</label><select id="sillLayers"><option value="1" selected>Simple</option><option value="2">Doble</option></select></div>
+      <div class="field"><label>Incluir cadenetas</label><select id="blocking"><option value="no">No</option><option value="si">Sí</option></select></div>
+      <div class="field"><label>Separación vertical cadenetas (cm)</label><input id="blockingSpacing" type="number" min="20" value="120"></div>
+      <div class="field"><label>Espesor de corte / sierra (mm)</label><input id="kerf" type="number" min="0" step="0.1" value="3"></div>
+      <div class="field"><label>Desperdicio de madera (%)</label><input id="waste" type="number" min="0" max="100" value="10"></div>
+      <div class="field"><label>Longitudes comerciales (cm, separadas por coma)</label><input id="stockLengths" value="240, 300, 360, 400, 480, 600"></div>
+    </div>
+    <p class="footnote">El cálculo de dinteles y apoyos es geométrico y de cómputo. La sección estructural debe verificarse según cargas y normativa por un profesional.</p>
+  </div>
+  <div class="card">
+    <h3>Encuentros y soleras</h3>
+    <div class="grid">
+      <div class="field"><label>Tipo de esquina L</label><select id="cornerLType"><option value="threeStuds" selected>3 montantes + bloqueo (tradicional)</option><option value="california">California (2 montantes + bloqueo)</option></select></div>
+      <div class="field"><label>Tipo de encuentro T</label><select id="cornerTType"><option value="blocking" selected>Bloqueo en pared continua</option><option value="duplicate">Montante duplicado en pared continua</option></select></div>
+      <div class="field"><label>Solera inferior en puertas</label><select id="bottomPlateInterrupted"><option value="si" selected>Interrumpir (cortar en vano)</option><option value="no">Continua (criterio de compra)</option></select></div>
+    </div>
+  </div>
+  <div class="card">
+    <h3>🧱 Placas del proyecto</h3>
+    <p class="muted">Catálogo de placas disponibles. Cada pared puede usar una placa distinta en cada cara.</p>
+    <div id="platesList"></div>
+    <div style="margin-top:10px"><strong>Agregar placa</strong></div>
+    <div class="grid" style="margin-top:6px">
+      <div class="field"><label>Nombre</label><input id="newPlateName" type="text" placeholder="Ej: OSB 11mm"></div>
+      <div class="field"><label>Tipo</label><select id="newPlateType"><option>OSB</option><option>Fenólico</option><option>Terciado</option><option>Fibrocemento</option><option>Yeso-cartón 12.5mm</option><option>Yeso-cartón 15mm</option><option>Placa RH</option><option>Placa RF</option><option>Otro</option></select></div>
+      <div class="field"><label>Espesor (mm)</label><input id="newPlateThickness" type="number" min="0" step="0.5" value="11"></div>
+      <div class="field"><label>Ancho placa (cm)</label><input id="newPlateW" type="number" min="1" value="122"></div>
+      <div class="field"><label>Alto placa (cm)</label><input id="newPlateH" type="number" min="1" value="244"></div>
+    </div>
+    <button class="primary btn-sm" id="addPlateBtn" style="margin-top:8px">+ Agregar al catálogo</button>
+    <p class="footnote">Cálculo de placas: despiece rectangular con aberturas, gables, rotación de piezas y reutilización de espacios libres. Los gables se estiman por envolvente rectangular conservadora.</p>
+  </div>
+  <div class="card">
+    <h3>📏 Desperdicio de placas</h3>
+    <div class="grid">
+      <div class="field"><label>Desperdicio de placas (%)</label><input id="plateWaste" type="number" min="0" max="100" value="10"></div>
+    </div>
+  </div>
+</section>
+<section id="results" class="panel">
+  <div class="between">
+    <div><h2>Resultados del cálculo</h2><p class="muted">Desglose geométrico, plan de corte y placas.</p></div>
+    <div class="row no-print">
+      <button id="csvBtn">CSV</button>
+      <button id="summaryPdfBtn">🧾 Resumen PDF</button>
+      <button id="visualPdfBtn">📐 Guía visual PDF</button>
+      <button id="cuttingPdfBtn">🪚 Plan de corte PDF</button>
+      <button id="printBtn">Imprimir / PDF</button>
+    </div>
+  </div>
+  <div id="resultContent"><div class="empty">Todavía no hay resultados. Tocá “Calcular materiales”.</div></div>
+</section>
+</main>
+<button class="fab-add-wall" id="addWall" title="Agregar pared"><span style="font-size:18px">＋</span><span class="fab-label">Agregar pared</span></button>
+<script src="engine.js"></script>
+<script src="app.js"></script>
+<script>
+  if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+    window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(err => console.warn('No se pudo registrar el modo offline:', err)));
+  }
+</script>
+</body>
+</html>
